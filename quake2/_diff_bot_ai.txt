@@ -1,0 +1,130 @@
+﻿Comparing files C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_ai.c and C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_AI.C
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_ai.c
+   81:  #include "bot_procs.h"
+   82:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_AI.C
+   81:  #include "bot_procs.h"
+   82:  #include "pb_tether.h"
+   83:  
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_ai.c
+  253:  
+  254:  
+  255:          if (roam_calls_this_frame > 10) // only go beyond this point a few times per server frame
+  256:                  return;
+  257:  
+  258:          if (no_paths)
+  259:          {
+  260:                  roam_calls_this_frame++;
+  261:          }
+  262:          else    // checking paths
+  263:          {
+  264:                  self->last_roam_time = level.time;
+  265:                  roam_calls_this_frame += 3;
+  266:          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_AI.C
+  254:  
+  255:          // PocketBot: acquire visible Strogg monsters as enemies
+  256:          if (PocketBotsEnabled() && no_paths)
+  257:          {
+  258:                  mapent = g_edicts+1;
+  259:                  for (j = 1; j < globals.num_edicts; j++, mapent++)
+  260:                  {
+  261:                          if (!mapent->inuse || mapent->bot_client)
+  262:                                  continue;
+  263:                          if (!(mapent->svflags & SVF_MONSTER) || mapent->health <= 0)
+  264:                                  continue;
+  265:                          if (mapent->monsterinfo.aiflags & AI_GOOD_GUY)
+  266:                                  continue;
+  267:                          if (mapent->flags & FL_NOTARGET)
+  268:                                  continue;
+  269:  
+  270:                          this_dist = entdist(self, mapent);
+  271:                          if (this_dist >= closest_dist)
+  272:                                  continue;
+  273:                          if (!visible(self, mapent) || !CanSee(self, mapent))
+  274:                                  continue;
+  275:  
+  276:                          self->enemy = mapent;
+  277:                          closest_dist = this_dist;
+  278:                          self->movetarget = NULL;
+  279:                  }
+  280:          }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_ai.c
+  267:  
+  268:          if (ctf->value && CarryingFlag(self))
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_AI.C
+  281:  
+  282:  
+  283:          if (roam_calls_this_frame > 10) // only go beyond this point a few times per server frame
+  284:                  return;
+  285:  
+  286:          if (no_paths)
+  287:          {
+  288:                  roam_calls_this_frame++;
+  289:          }
+  290:          else    // checking paths
+  291:          {
+  292:                  self->last_roam_time = level.time;
+  293:                  roam_calls_this_frame += 3;
+  294:          }
+  295:  
+  296:          if (ctf->value && CarryingFlag(self))
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_ai.c
+  475:  
+  476:          if (self->health <= 0)
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_AI.C
+  503:  
+  504:          if (self->flags & FL_POCKETBOT_STOWED)
+  505:                  return;
+  506:          if (self->flags & FL_POCKETBOT_CAPTURED)
+  507:                  return;
+  508:  
+  509:          if (self->health <= 0)
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_ai.c
+  482:  
+  483:          if (self->waterlevel > 2)
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_AI.C
+  515:  
+  516:          PocketBotTetherUpdate (self);
+  517:  
+  518:          if (self->waterlevel > 2)
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_ai.c
+  489:          if (self->enemy && !self->enemy->client)
+  490:                  if (strcmp(self->enemy->classname, "doppleganger") != 0) //ScarFace- exception for dopplegangers
+  491:                          self->enemy = NULL;
+  492:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_AI.C
+  524:          if (self->enemy && !self->enemy->client)
+  525:          {
+  526:                  if (strcmp(self->enemy->classname, "doppleganger") != 0) //ScarFace- exception for dopplegangers
+  527:                  {
+  528:                          // PocketBot: allow Strogg monsters as bot enemies
+  529:                          if (!(PocketBotsEnabled() && (self->enemy->svflags & SVF_MONSTER) && self->enemy->health > 0))
+  530:                                  self->enemy = NULL;
+  531:                  }
+  532:          }
+  533:  
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_ai.c
+ 1513:                          }
+ 1514:                          else if (!self->movetarget || (entdist(self->target_ent, self->movetarget) > 400))      // must follow 
+ 1515:  leader!
+ 1516:                          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_AI.C
+ 1554:                          }
+ 1555:                          else if (!self->movetarget || (entdist(self->target_ent, self->movetarget) > (PocketBotsEnabled() ? Poc
+ 1556:  ketBotTetherRadius() : 400)))   // must follow leader!
+ 1557:                          {
+*****
+

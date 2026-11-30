@@ -1,0 +1,1244 @@
+﻿Comparing files C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c and C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+   11:  #include "aj_confcycle.h" // AJ
+   12:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+   11:  #include "aj_confcycle.h" // AJ
+   12:  #include "pb_rescue.h"
+   13:  #include "pb_loadout.h"
+   14:  #include "pb_mapstate.h"
+   15:  #include "pb_tether.h"
+   16:  #include "aj_main.h"
+   17:  
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+   93:  
+   94:  cvar_t  *bot_num;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+   98:  
+   99:  cvar_t  *pocketbots;
+  100:  
+  101:  qboolean PocketBotsEnabled (void)
+  102:  {
+  103:          return (pocketbots && pocketbots->value);
+  104:  }
+  105:  
+  106:  qboolean ItemUsesCoopStay (void)
+  107:  {
+  108:          return (coop && coop->value) || PocketBotsEnabled();
+  109:  }
+  110:  
+  111:  qboolean ItemUsesDeathmatchRespawn (void)
+  112:  {
+  113:          return (deathmatch && deathmatch->value) && !PocketBotsEnabled();
+  114:  }
+  115:  
+  116:  cvar_t  *bot_num;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  157:  =================
+  158:  GetGameAPI
+  159:  
+  160:  Returns a pointer to the structure with all entry points
+  161:  and global variables
+  162:  =================
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  179:  =================
+  180:  PocketBot_cprintf
+  181:  
+  182:  KMQuake2 fatally drops the server on "cprintf to a non-client".
+  183:  Hybrid mode (bots + real monsters) can hit that path when SP code
+  184:  prints to a monster/world activator. Soft-fail like centerprintf.
+  185:  =================
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  163:  */
+  164:  game_export_t *GetGameAPI (game_import_t *import)
+  165:  {
+  166:          gi = *import;
+  167:  
+  168:          globals.apiversion = GAME_API_VERSION;
+  169:          globals.Init = InitGame;
+  170:          globals.Shutdown = ShutdownGame;
+  171:          globals.SpawnEntities = SpawnEntities;
+  172:  
+  173:          globals.WriteGame = WriteGame;
+  174:          globals.ReadGame = ReadGame;
+  175:          globals.WriteLevel = WriteLevel;
+  176:          globals.ReadLevel = ReadLevel;
+  177:  
+  178:          globals.ClientThink = ClientThink;
+  179:          globals.ClientConnect = ClientConnect;
+  180:          globals.ClientUserinfoChanged = ClientUserinfoChanged;
+  181:          globals.ClientDisconnect = ClientDisconnect;
+  182:          globals.ClientBegin = ClientBegin;
+  183:          globals.ClientCommand = ClientCommand;
+  184:  
+  185:          globals.RunFrame = G_RunFrame;
+  186:  
+  187:          globals.ServerCommand = ServerCommand;
+  188:  
+  189:          globals.edict_size = sizeof(edict_t);
+  190:  
+  191:          return &globals;
+  192:  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  186:  */
+  187:  static void (*real_cprintf) (edict_t *ent, int printlevel, char *fmt, ...);
+  188:  
+  189:  static void PocketBot_cprintf (edict_t *ent, int printlevel, char *fmt, ...)
+  190:  {
+  191:          char    msg[1024];
+  192:          va_list argptr;
+  193:          int             n;
+  194:          qboolean        ok = false;
+  195:  
+  196:          va_start (argptr, fmt);
+  197:          Q_vsnprintf (msg, sizeof(msg), fmt, argptr);
+  198:          va_end (argptr);
+  199:  
+  200:          // Only unicast to live human client slots; otherwise console print.
+  201:          // Shipped KMQuake2 still ERR_DROPs on cprintf to non-clients.
+  202:          if (!ent)
+  203:                  ok = true;
+  204:          else if (g_edicts && maxclients && ent->inuse && ent->client && !ent->bot_client)
+  205:          {
+  206:                  n = (int)(ent - g_edicts);
+  207:                  if ( (n >= 1) && (n <= game.maxclients) && (n <= (int)maxclients->value) )
+  208:                          ok = true;
+  209:          }
+  210:  
+  211:          real_cprintf (ok ? ent : NULL, printlevel, "%s", msg);
+  212:  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  193:  
+  194:  #ifndef GAME_HARD_LINKED
+  195:  // this is only here so the functions in q_shared.c and q_shwin.c can link
+  196:  void Sys_Error (char *error, ...)
+  197:  {
+  198:          va_list         argptr;
+  199:          char            text[1024];
+  200:  
+  201:          va_start (argptr, error);
+  202:  //      vsprintf (text, error, argptr);
+  203:          Q_vsnprintf (text, sizeof(text), error, argptr);
+  204:          va_end (argptr);
+  205:  
+  206:          gi.error (ERR_FATAL, "%s", text);
+  207:  }
+  208:  
+  209:  void Com_Printf (char *msg, ...)
+  210:  {
+  211:          va_list         argptr;
+  212:          char            text[1024];
+  213:  
+  214:          va_start (argptr, msg);
+  215:  //      vsprintf (text, msg, argptr);
+  216:          Q_vsnprintf (text, sizeof(text), msg, argptr);
+  217:          va_end (argptr);
+  218:  
+  219:          gi.dprintf ("%s", text);
+  220:  }
+  221:  
+  222:  #endif
+  223:  
+  224:  //======================================================================
+  225:  
+  226:  
+  227:  /*
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  213:  
+  214:  /*
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  228:  =================
+  229:  ClientEndServerFrames
+  230:  =================
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  215:  =================
+  216:  GetGameAPI
+  217:  
+  218:  Returns a pointer to the structure with all entry points
+  219:  and global variables
+  220:  =================
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  231:  */
+  232:  void ClientEndServerFrames (void)
+  233:  {
+  234:          int             i;
+  235:          edict_t *ent;
+  236:  
+  237:          // calc the player views now that all pushing
+  238:          // and damage has been added
+  239:          for (i=0 ; i<maxclients->value ; i++)
+  240:          {
+  241:                  ent = g_edicts + 1 + i;
+  242:                  if (!ent->inuse || !ent->client || ent->bot_client)
+  243:                          continue;
+  244:                  ClientEndServerFrame (ent);
+  245:          }
+  246:  
+  247:  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  221:  */
+  222:  game_export_t *GetGameAPI (game_import_t *import)
+  223:  {
+  224:          gi = *import;
+  225:  
+  226:          // Soft-wrap cprintf so hybrid SP entities can't abort map load.
+  227:          real_cprintf = import->cprintf;
+  228:          gi.cprintf = PocketBot_cprintf;
+  229:  
+  230:          gi.dprintf ("PocketBot: GetGameAPI cprintf wrap installed\n");
+  231:  
+  232:          globals.apiversion = GAME_API_VERSION;
+  233:          globals.Init = InitGame;
+  234:          globals.Shutdown = ShutdownGame;
+  235:          globals.SpawnEntities = SpawnEntities;
+  236:  
+  237:          globals.WriteGame = WriteGame;
+  238:          globals.ReadGame = ReadGame;
+  239:          globals.WriteLevel = WriteLevel;
+  240:          globals.ReadLevel = ReadLevel;
+  241:  
+  242:          globals.ClientThink = ClientThink;
+  243:          globals.ClientConnect = ClientConnect;
+  244:          globals.ClientUserinfoChanged = ClientUserinfoChanged;
+  245:          globals.ClientDisconnect = ClientDisconnect;
+  246:          globals.ClientBegin = ClientBegin;
+  247:          globals.ClientCommand = ClientCommand;
+  248:  
+  249:          globals.RunFrame = G_RunFrame;
+  250:  
+  251:          globals.ServerCommand = ServerCommand;
+  252:  
+  253:          globals.edict_size = sizeof(edict_t);
+  254:  
+  255:          return &globals;
+  256:  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  248:  
+  249:  /*
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  257:  
+  258:  #ifndef GAME_HARD_LINKED
+  259:  // this is only here so the functions in q_shared.c and q_shwin.c can link
+  260:  void Sys_Error (char *error, ...)
+  261:  {
+  262:          va_list         argptr;
+  263:          char            text[1024];
+  264:  
+  265:          va_start (argptr, error);
+  266:  //      vsprintf (text, error, argptr);
+  267:          Q_vsnprintf (text, sizeof(text), error, argptr);
+  268:          va_end (argptr);
+  269:  
+  270:          gi.error (ERR_FATAL, "%s", text);
+  271:  }
+  272:  
+  273:  void Com_Printf (char *msg, ...)
+  274:  {
+  275:          va_list         argptr;
+  276:          char            text[1024];
+  277:  
+  278:          va_start (argptr, msg);
+  279:  //      vsprintf (text, msg, argptr);
+  280:          Q_vsnprintf (text, sizeof(text), msg, argptr);
+  281:          va_end (argptr);
+  282:  
+  283:          gi.dprintf ("%s", text);
+  284:  }
+  285:  
+  286:  #endif
+  287:  
+  288:  //======================================================================
+  289:  
+  290:  
+  291:  /*
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  250:  =================
+  251:  EndDMLevel
+  252:  
+  253:  The timelimit or fraglimit has been exceeded
+  254:  =================
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  292:  =================
+  293:  ClientEndServerFrames
+  294:  =================
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  255:  */
+  256:  void EndDMLevel (void)
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  295:  */
+  296:  void ClientEndServerFrames (void)
+  297:  {
+  298:          int             i;
+  299:          edict_t *ent;
+  300:  
+  301:          // calc the player views now that all pushing
+  302:          // and damage has been added
+  303:          for (i=0 ; i<maxclients->value ; i++)
+  304:          {
+  305:                  ent = g_edicts + 1 + i;
+  306:                  if (!ent->inuse || !ent->client || ent->bot_client)
+  307:                          continue;
+  308:                  ClientEndServerFrame (ent);
+  309:          }
+  310:  
+  311:  }
+  312:  
+  313:  /*
+  314:  =================
+  315:  EndDMLevel
+  316:  
+  317:  The timelimit or fraglimit has been exceeded
+  318:  =================
+  319:  */
+  320:  void EndDMLevel (void)
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  326:  
+  327:          if (timelimit->value)
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  390:  
+  391:          // PocketBot campaign/hybrid matches are not frag/time limited DM.
+  392:          if (PocketBotsEnabled())
+  393:                  return;
+  394:  
+  395:          if (timelimit->value)
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  381:  char    respawn_bots[64][256];
+  382:  bot_team_t      *respawn_bot_teams[64];
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  449:  char    respawn_bots[64][256];
+  450:  char    respawn_bot_skins[64][64];
+  451:  int             respawn_bot_lives[64];
+  452:  int             respawn_bot_health[64];
+  453:  int             respawn_bot_maxhealth[64];
+  454:  int             respawn_bot_inventory[64][MAX_ITEMS];
+  455:  char    respawn_bot_weapon[64][32];
+  456:  qboolean        respawn_bot_has_inv[64];
+  457:  bot_team_t      *respawn_bot_teams[64];
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  383:  int             respawn_ctf_teams[64];
+  384:  extern int force_team;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  458:  int             respawn_ctf_teams[64];
+  459:  qboolean        respawn_bot_is_rescue[64];
+  460:  qboolean        respawn_bot_stowed[64];
+  461:  extern int force_team;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  397:  
+  398:          Com_sprintf (command, sizeof(command), "gamemap \"%s\"\n", level.changemap);
+  399:          gi.AddCommandString (command);
+  400:          level.changemap = NULL;
+  401:          level.exitintermission = 0;
+  402:          level.intermissiontime = 0;
+  403:          ClientEndServerFrames ();
+  404:  
+  405:          memset(respawn_bots, 0, sizeof(respawn_bots));
+  406:          memset(respawn_bot_teams, 0, sizeof(bot_teams));
+  407:  
+  408:          // clear some things before going to next level
+  409:          j = 0;
+  410:          for (i=0 ; i<maxclients->value ; i++)
+  411:          {
+  412:                  ent = g_edicts + 1 + i;
+  413:                  if (!ent->inuse)
+  414:                          continue;
+  415:                  // Knightmare- no need to cap megahealth anymore, as it's now in boost_health which is not retained across maps
+  416:          //      if (ent->health > ent->client->pers.max_health)
+  417:          //              ent->health = ent->client->pers.max_health;
+  418:  
+  419:                  // save the list of bots for respawning in next level
+  420:                  if (ent->bot_client)
+  421:                  {       // add to list
+  422:                          Com_sprintf (respawn_bots[j], sizeof(respawn_bots[j]), ent->client->pers.netname);
+  423:                          if (teamplay->value || !ctf->value)
+  424:                                  respawn_bot_teams[j] = ent->client->team;
+  425:                          if (ctf->value)
+  426:                                  respawn_ctf_teams[j] = ent->client->resp.ctf_team;
+  427:  
+  428:                          j++;
+  429:                  }
+  430:          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  474:  
+  475:          /* PocketBot / Eraser: EndDMLevel is the usual save path, but campaign
+  476:             exits and PocketBot's skipped CheckDMRules never hit it. Save here
+  477:             before gamemap wipes the trail via SpawnEntities. */
+  478:          WriteTrail();
+  479:  
+  480:          if (PocketBotsEnabled ())
+  481:          {
+  482:                  qboolean        alive_human = false;
+  483:  
+  484:                  PocketBotMapStateSave (level.mapname);
+  485:                  if (level.changemap && strchr (level.changemap, '*'))
+  486:                          PocketBotMapStateClearAll ();
+  487:  
+  488:                  /* Carry full inventory into the next map if the human is alive. */
+  489:                  for (i = 0; i < maxclients->value; i++)
+  490:                  {
+  491:                          ent = g_edicts + 1 + i;
+  492:                          if (!ent->inuse || ent->bot_client || !ent->client)
+  493:                                  continue;
+  494:                          if (ent->health > 0 || ent->client->pers.health > 0)
+  495:                          {
+  496:                                  alive_human = true;
+  497:                                  break;
+  498:                          }
+  499:                  }
+  500:                  PocketBotMarkInventoryCarry (alive_human);
+  501:          }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  431:  
+  432:          respawn_flag = true;
+  433:  
+  434:  // ZOID
+  435:          CTFInit();
+  436:  // ZOID
+  437:  }
+  438:  
+  439:  void    RemoveDroppedItem(edict_t       *ent);
+  440:  
+  441:  qboolean AllItemsHaveMovetarget(edict_t *list_head)
+  442:  {
+  443:          edict_t *trav;
+  444:  
+  445:          trav = list_head;
+  446:          while (trav)
+  447:          {
+  448:                  if (!trav->movetarget && (trav->think != RemoveDroppedItem))
+  449:                          return false;
+  450:  
+  451:                  trav = trav->node_target;
+  452:          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  502:  
+  503:          if (!level.changemap || !level.changemap[0])
+  504:          {
+  505:                  gi.dprintf ("ExitLevel: missing changemap on %s G╟÷ aborting\n", level.mapname);
+  506:                  level.exitintermission = 0;
+  507:                  level.intermissiontime = 0;
+  508:                  return;
+  509:          }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  453:  
+  454:          return true;
+  455:  }
+  456:  
+  457:  /*
+  458:  ================
+  459:  CheckNodeCalcDisable
+  460:  
+  461:    Checks at set intervals to see if we can safely disable node calc.
+  462:  ================
+  463:  */
+  464:  void CheckNodeCalcDisable(edict_t *ent)
+  465:  {
+  466:          // check all item lists, to see if they have a movetarget (visible node)
+  467:          // BUT only check static items, dropped items don't count
+  468:          if (!AllItemsHaveMovetarget(weapons_head))
+  469:                  goto failure;
+  470:          if (!AllItemsHaveMovetarget(health_head))
+  471:                  goto failure;
+  472:          if (!AllItemsHaveMovetarget(bonus_head))
+  473:                  goto failure;
+  474:          if (!AllItemsHaveMovetarget(ammo_head))
+  475:                  goto failure;
+  476:  
+  477:          // all items are visible from a node, so we're done
+  478:  
+  479:          gi.cvar_set("bot_calc_nodes", "0");
+  480:          gi.dprintf("Dynamic node calculation DISABLED\n");
+  481:  
+  482:          G_FreeEdict(ent);
+  483:          return;
+  484:  
+  485:  failure:
+  486:  
+  487:          ent->nextthink = level.time + 15;
+  488:  }
+  489:  
+  490:  qboolean PlayerNameExists(char *name)
+  491:  {
+  492:          int             i,j;
+  493:          char    testname[128];
+  494:  
+  495:          for (i=0; i<num_players; i++)
+  496:          {
+  497:                  Com_strcpy(testname, sizeof(testname), players[i]->client->pers.netname);
+  498:  
+  499:                  for (j=0; testname[j]; j++)
+  500:                  {
+  501:                          if (testname[j] == '[')
+  502:                          {
+  503:                                  testname[j] = 0;
+  504:                                  break;
+  505:                          }
+  506:                  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  510:  
+  511:          Com_sprintf (command, sizeof(command), "gamemap \"%s\"\n", level.changemap);
+  512:          gi.AddCommandString (command);
+  513:          level.changemap = NULL;
+  514:          level.exitintermission = 0;
+  515:          level.intermissiontime = 0;
+  516:          ClientEndServerFrames ();
+  517:  
+  518:          memset(respawn_bots, 0, sizeof(respawn_bots));
+  519:          memset(respawn_bot_skins, 0, sizeof(respawn_bot_skins));
+  520:          memset(respawn_bot_lives, 0, sizeof(respawn_bot_lives));
+  521:          memset(respawn_bot_health, 0, sizeof(respawn_bot_health));
+  522:          memset(respawn_bot_maxhealth, 0, sizeof(respawn_bot_maxhealth));
+  523:          memset(respawn_bot_inventory, 0, sizeof(respawn_bot_inventory));
+  524:          memset(respawn_bot_weapon, 0, sizeof(respawn_bot_weapon));
+  525:          memset(respawn_bot_has_inv, 0, sizeof(respawn_bot_has_inv));
+  526:          memset(respawn_bot_teams, 0, sizeof(bot_teams));
+  527:          memset(respawn_bot_is_rescue, 0, sizeof(respawn_bot_is_rescue));
+  528:          memset(respawn_bot_stowed, 0, sizeof(respawn_bot_stowed));
+  529:  
+  530:          /* PocketBot: carry-over cap comes from the DESTINATION map's loadout. */
+  531:          j = 0;
+  532:          if (PocketBotsEnabled ())
+  533:          {
+  534:                  edict_t *candidates[64];
+  535:                  int             n = 0;
+  536:                  int             c;
+  537:                  int             kind;
+  538:                  int             carry;
+  539:                  char    nextmap[MAX_QPATH];
+  540:                  char    tmp[256];
+  541:                  char    *q1, *q2;
+  542:                  const char      *skin;
+  543:  
+  544:                  nextmap[0] = 0;
+  545:                  Com_strcpy (tmp, sizeof(tmp), command);
+  546:                  q1 = strchr (tmp, '\"');
+  547:                  q2 = q1 ? strchr (q1 + 1, '\"') : NULL;
+  548:                  if (q1 && q2)
+  549:                  {
+  550:                          *q2 = 0;
+  551:                          PocketBotNormalizeMapName (q1 + 1, nextmap, sizeof(nextmap));
+  552:                  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  507:  
+  508:                  if ( !Q_stricmp(testname, name) )
+  509:                          return true;
+  510:          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  553:  
+  554:                  carry = PocketBotLoadoutCarryLimit (nextmap);
+  555:                  gi.dprintf ("PocketBot: carrying at most %d bots into %s\n", carry, nextmap[0] ? nextmap : "(unknown)");
+  556:  
+  557:                  for (i = 0; i < maxclients->value && n < 64; i++)
+  558:                  {
+  559:                          ent = g_edicts + 1 + i;
+  560:                          if (!ent->inuse || !ent->bot_client || !ent->client)
+  561:                                  continue;
+  562:                          if (ent->flags & FL_POCKETBOT_CAPTURED)
+  563:                                  continue;       /* leave map-local prisoners behind */
+  564:                          candidates[n++] = ent;
+  565:                  }
+  566:  
+  567:                  /* Prefer rescues, then free squad; within each, out then stowed. */
+  568:                  for (kind = 0; kind < 2 && j < carry; kind++)
+  569:                  {
+  570:                          for (c = 0; c < 2 && j < carry; c++)
+  571:                          {
+  572:                                  for (i = 0; i < n && j < carry && j < 64; i++)
+  573:                                  {
+  574:                                          ent = candidates[i];
+  575:                                          if (!ent)
+  576:                                                  continue;
+  577:                                          if (kind == 0 && !(ent->flags & FL_POCKETBOT_RESCUE))
+  578:                                                  continue;
+  579:                                          if (kind == 1 && (ent->flags & FL_POCKETBOT_RESCUE))
+  580:                                                  continue;
+  581:                                          if (c == 0 && (ent->flags & FL_POCKETBOT_STOWED))
+  582:                                                  continue;
+  583:                                          if (c == 1 && !(ent->flags & FL_POCKETBOT_STOWED))
+  584:                                                  continue;
+  585:  
+  586:                                          Com_sprintf (respawn_bots[j], sizeof(respawn_bots[j]), "%s", ent->client->pers.netname)
+  587:  ;
+  588:                                          skin = Info_ValueForKey (ent->client->pers.userinfo, "skin");
+  589:                                          if (skin && skin[0])
+  590:                                                  Com_strcpy (respawn_bot_skins[j], sizeof(respawn_bot_skins[j]), skin);
+  591:                                          respawn_bot_lives[j] = ent->count;
+  592:                                          respawn_bot_health[j] = ent->health;
+  593:                                          respawn_bot_maxhealth[j] = ent->max_health;
+  594:                                          if (teamplay->value || !ctf->value)
+  595:                                                  respawn_bot_teams[j] = ent->client->team;
+  596:                                          if (ctf->value)
+  597:                                                  respawn_ctf_teams[j] = ent->client->resp.ctf_team;
+  598:                                          respawn_bot_is_rescue[j] = !!(ent->flags & FL_POCKETBOT_RESCUE);
+  599:                                          respawn_bot_stowed[j] = !!(ent->flags & FL_POCKETBOT_STOWED);
+  600:                                          memcpy (respawn_bot_inventory[j], ent->client->pers.inventory,
+  601:                                                  sizeof(respawn_bot_inventory[j]));
+  602:                                          respawn_bot_has_inv[j] = true;
+  603:                                          if (ent->client->pers.weapon && ent->client->pers.weapon->classname)
+  604:                                                  Com_strcpy (respawn_bot_weapon[j], sizeof(respawn_bot_weapon[j]),
+  605:                                                          ent->client->pers.weapon->classname);
+  606:                                          candidates[i] = NULL;
+  607:                                          j++;
+  608:                                  }
+  609:                          }
+  610:                  }
+  611:  
+  612:                  if (j > 0)
+  613:                          respawn_flag = true;
+  614:  
+  615:                  /* Drop bots before the engine WriteLevelFile G╟÷ bot edict pointers
+  616:                     in the .sav path were crashing on base2Gσ╞base3 style transitions. */
+  617:                  for (i = 0; i < maxclients->value; i++)
+  618:                  {
+  619:                          ent = g_edicts + 1 + i;
+  620:                          if (!ent->inuse || !ent->bot_client)
+  621:                                  continue;
+  622:                          botDisconnect (ent);
+  623:                  }
+  624:          }
+  625:          else
+  626:          {
+  627:                  // clear some things before going to next level
+  628:                  for (i=0 ; i<maxclients->value ; i++)
+  629:                  {
+  630:                          ent = g_edicts + 1 + i;
+  631:                          if (!ent->inuse)
+  632:                                  continue;
+  633:  
+  634:                          // save the list of bots for respawning in next level
+  635:                          if (ent->bot_client)
+  636:                          {       // add to list
+  637:                                  Com_sprintf (respawn_bots[j], sizeof(respawn_bots[j]), ent->client->pers.netname);
+  638:                                  if (teamplay->value || !ctf->value)
+  639:                                          respawn_bot_teams[j] = ent->client->team;
+  640:                                  if (ctf->value)
+  641:                                          respawn_ctf_teams[j] = ent->client->resp.ctf_team;
+  642:  
+  643:                                  j++;
+  644:                          }
+  645:                  }
+  646:  
+  647:                  respawn_flag = true;
+  648:          }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  511:  
+  512:          return false;
+  513:  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  649:  
+  650:  // ZOID
+  651:          CTFInit();
+  652:  // ZOID
+  653:  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  514:  
+  515:  extern int      force_team;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+  654:  
+  655:  void    RemoveDroppedItem(edict_t       *ent);
+  656:  
+  657:  qboolean AllItemsHaveMovetarget(edict_t *list_head)
+  658:  {
+  659:          edict_t *trav;
+  660:  
+  661:          trav = list_head;
+  662:          while (trav)
+  663:          {
+  664:                  if (!trav->movetarget && (trav->think != RemoveDroppedItem))
+  665:                          return false;
+  666:  
+  667:                  trav = trav->node_target;
+  668:          }
+  669:  
+  670:          return true;
+  671:  }
+  672:  
+  673:  /*
+  674:  ================
+  675:  CheckNodeCalcDisable
+  676:  
+  677:    Checks at set intervals to see if we can safely disable node calc.
+  678:  ================
+  679:  */
+  680:  void CheckNodeCalcDisable(edict_t *ent)
+  681:  {
+  682:          // check all item lists, to see if they have a movetarget (visible node)
+  683:          // BUT only check static items, dropped items don't count
+  684:          if (!AllItemsHaveMovetarget(weapons_head))
+  685:                  goto failure;
+  686:          if (!AllItemsHaveMovetarget(health_head))
+  687:                  goto failure;
+  688:          if (!AllItemsHaveMovetarget(bonus_head))
+  689:                  goto failure;
+  690:          if (!AllItemsHaveMovetarget(ammo_head))
+  691:                  goto failure;
+  692:  
+  693:          // all items are visible from a node, so we're done
+  694:  
+  695:          gi.cvar_set("bot_calc_nodes", "0");
+  696:          gi.dprintf("Dynamic node calculation DISABLED\n");
+  697:  
+  698:          G_FreeEdict(ent);
+  699:          return;
+  700:  
+  701:  failure:
+  702:  
+  703:          ent->nextthink = level.time + 15;
+  704:  }
+  705:  
+  706:  qboolean PlayerNameExists(char *name)
+  707:  {
+  708:          int             i,j;
+  709:          char    testname[128];
+  710:  
+  711:          for (i=0; i<num_players; i++)
+  712:          {
+  713:                  Com_strcpy(testname, sizeof(testname), players[i]->client->pers.netname);
+  714:  
+  715:                  for (j=0; testname[j]; j++)
+  716:                  {
+  717:                          if (testname[j] == '[')
+  718:                          {
+  719:                                  testname[j] = 0;
+  720:                                  break;
+  721:                          }
+  722:                  }
+  723:  
+  724:                  if ( !Q_stricmp(testname, name) )
+  725:                          return true;
+  726:          }
+  727:  
+  728:          return false;
+  729:  }
+  730:  
+  731:  extern int      force_team;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  808:  
+  809:          if (level.time > 8)
+  810:          {       // give the clients some time to reconnect
+  811:                  if (!respawn_init)
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1024:  
+ 1025:          /* PocketBot: ~1s is enough for reconnect; stock Eraser kept 8s. */
+ 1026:          {
+ 1027:                  float   bot_ready = PocketBotsEnabled () ? 1.0f : 8.0f;
+ 1028:  
+ 1029:          if (level.time > bot_ready)
+ 1030:          {       // give the clients some time to reconnect
+ 1031:                  /* End-of-unit cinematics call SpawnEntities/RunFrame with no BSP
+ 1032:                     starts. Defer carried-bot respawn until the real map loads. */
+ 1033:                  {
+ 1034:                          size_t  ml = strlen (level.mapname);
+ 1035:                          qboolean        cinematic_map = false;
+ 1036:  
+ 1037:                          if (ml > 4)
+ 1038:                          {
+ 1039:                                  const char      *ext = level.mapname + ml - 4;
+ 1040:                                  if (!Q_stricmp (ext, ".cin") || !Q_stricmp (ext, ".roq") || !Q_stricmp (ext, ".pcx")
+ 1041:                                          || !Q_stricmp (ext, ".dm2"))
+ 1042:                                          cinematic_map = true;
+ 1043:                          }
+ 1044:                          if (cinematic_map)
+ 1045:                                  goto no_spawnbots;
+ 1046:                  }
+ 1047:  
+ 1048:                  if (!respawn_init)
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  812:                  {
+  813:                          memset(respawn_bots, 0, 64*256);
+  814:                          respawn_init = true;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1049:                  {
+ 1050:                          memset(respawn_bots, 0, sizeof(respawn_bots));
+ 1051:                          memset(respawn_bot_skins, 0, sizeof(respawn_bot_skins));
+ 1052:                          memset(respawn_bot_lives, 0, sizeof(respawn_bot_lives));
+ 1053:                          memset(respawn_bot_health, 0, sizeof(respawn_bot_health));
+ 1054:                          memset(respawn_bot_maxhealth, 0, sizeof(respawn_bot_maxhealth));
+ 1055:                          memset(respawn_bot_inventory, 0, sizeof(respawn_bot_inventory));
+ 1056:                          memset(respawn_bot_weapon, 0, sizeof(respawn_bot_weapon));
+ 1057:                          memset(respawn_bot_has_inv, 0, sizeof(respawn_bot_has_inv));
+ 1058:                          memset(respawn_bot_is_rescue, 0, sizeof(respawn_bot_is_rescue));
+ 1059:                          memset(respawn_bot_stowed, 0, sizeof(respawn_bot_stowed));
+ 1060:                          respawn_init = true;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  823:  
+  824:                          if (last_spawn > (level.time - 0.3))
+  825:                                  goto no_spawnbots;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1069:  
+ 1070:                          if (last_spawn > (level.time - (PocketBotsEnabled () ? 0.15f : 0.3f)))
+ 1071:                                  goto no_spawnbots;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  842:  
+  843:                                  // set name
+  844:                                  if (ent)
+  845:                                  //      strcpy(ent->client->pers.netname, respawn_bots[i]);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1088:  
+ 1089:                                  // restore identity (name, skin, rescue/lives, pocket status, kit)
+ 1090:                                  if (ent)
+ 1091:                                  {
+ 1092:                                  //      strcpy(ent->client->pers.netname, respawn_bots[i]);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  847:  ]);
+  848:  
+  849:                                  respawn_bots[i][0] = '\0';
+  850:  
+  851:                                  if (++count > 2)
+  852:                                          goto no_spawnbots;
+  853:                          }
+  854:  
+  855:                          respawn_flag = false;
+  856:  
+  857:                          goto no_spawnbots;
+  858:                  }
+  859:  
+  860:                  // enforce ctf_auto_teams as best as possible, and keep teams even
+  861:                  if (ctf->value && ctf_auto_teams->value)
+  862:                  {
+  863:                          if (last_ctf_teams < (level.time - 1))
+  864:                          {
+  865:                                  int team1=0, team2=0;
+  866:                                  edict_t *bot_team1=NULL, *bot_team2=NULL;
+  867:  
+  868:                                  // count number of players on each team
+  869:                                  for (i=0; i<num_players; i++)
+  870:                                  {
+  871:                                          if (players[i]->client->resp.ctf_team == CTF_TEAM1)
+  872:                                          {
+  873:                                                  team1++;
+  874:  
+  875:                                                  if (players[i]->bot_client)
+  876:                                                  {
+  877:                                                          if (!bot_team1 || (players[i]->client->resp.score < bot_team1->client->
+  878:  resp.score))
+  879:                                                                  bot_team1 = players[i];
+  880:                                                  }
+  881:                                          }
+  882:                                          else if (players[i]->client->resp.ctf_team == CTF_TEAM2)
+  883:                                          {
+  884:                                                  team2++;
+  885:  
+  886:                                                  if (players[i]->bot_client)
+  887:                                                  {
+  888:                                                          if (!bot_team2 || (players[i]->client->resp.score < bot_team2->client->
+  889:  resp.score))
+  890:                                                                  bot_team2 = players[i];
+  891:                                                  }
+  892:                                          }
+  893:                                  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1094:  ]);
+ 1095:                                          Info_SetValueForKey (ent->client->pers.userinfo, "name", respawn_bots[i]);
+ 1096:                                          if (respawn_bot_skins[i][0])
+ 1097:                                                  PocketBotApplySkin (ent, respawn_bot_skins[i]);
+ 1098:                                          if (respawn_bot_is_rescue[i])
+ 1099:                                          {
+ 1100:                                                  PocketBotInitRescue (ent, false);
+ 1101:                                                  ent->count = respawn_bot_lives[i];
+ 1102:                                          }
+ 1103:                                          if (respawn_bot_has_inv[i] && ent->client)
+ 1104:                                          {
+ 1105:                                                  gitem_t *weap;
+ 1106:  
+ 1107:                                                  memcpy (ent->client->pers.inventory, respawn_bot_inventory[i],
+ 1108:                                                          sizeof(ent->client->pers.inventory));
+ 1109:                                                  weap = NULL;
+ 1110:                                                  if (respawn_bot_weapon[i][0])
+ 1111:                                                          weap = FindItemByClassname (respawn_bot_weapon[i]);
+ 1112:                                                  if (!weap && respawn_bot_weapon[i][0])
+ 1113:                                                          weap = FindItem (respawn_bot_weapon[i]);
+ 1114:                                                  if (weap)
+ 1115:                                                  {
+ 1116:                                                          ent->client->pers.weapon = weap;
+ 1117:                                                          ent->client->pers.lastweapon = weap;
+ 1118:                                                          ent->client->pers.selected_item = ITEM_INDEX(weap);
+ 1119:                                                          ent->client->newweapon = weap;
+ 1120:                                                  }
+ 1121:                                                  else
+ 1122:                                                          lithium_choosestartweap (ent);
+ 1123:                                          }
+ 1124:                                          if (respawn_bot_maxhealth[i] > 0)
+ 1125:                                                  ent->max_health = respawn_bot_maxhealth[i];
+ 1126:                                          if (respawn_bot_health[i] > 0)
+ 1127:                                                  ent->health = respawn_bot_health[i];
+ 1128:                                          else if (ent->health < 1)
+ 1129:                                                  ent->health = ent->max_health;
+ 1130:                                          if (ent->client)
+ 1131:                                          {
+ 1132:                                                  ent->client->pers.max_health = ent->max_health;
+ 1133:                                                  ent->client->pers.health = ent->health;
+ 1134:                                          }
+ 1135:                                          /* Restore stowed/deployed independently of global ball state. */
+ 1136:                                          if (respawn_bot_stowed[i])
+ 1137:                                                  PocketBotForceStow (ent);
+ 1138:                                          else
+ 1139:                                                  PocketBotForceDeploy (ent);
+ 1140:                                  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  894:  
+  895:                                  if (team1 != team2)
+  896:                                  {
+  897:                                          if (team1 > team2)
+  898:                                          {
+  899:                                                  if (team1 > ctf_auto_teams->value)
+  900:                                                  {
+  901:                                                          if (bot_team1)
+  902:                                                          {               // drop it
+  903:                                                                  botDisconnect(bot_team1);
+  904:                                                          }
+  905:                                                          else    // add a bot to the game, which will get added to team2
+  906:                                                          {
+  907:                                                                  spawn_bot(NULL);
+  908:                                                          }
+  909:                                                  }
+  910:                                                  else    // the game needs more players
+  911:                                                      if (team1 < ctf_auto_teams->value ) // ~~JLH fix respawn forever
+  912:                                                          {
+  913:                                                                  spawn_bot(NULL);
+  914:                                                          }
+  915:                                          }
+  916:                                          else    // team2 has more players than team1
+  917:                                          {
+  918:                                                  if (team2 > ctf_auto_teams->value)
+  919:                                                  {
+  920:                                                          if (bot_team2)
+  921:                                                          {               // drop it
+  922:                                                                  botDisconnect(bot_team2);
+  923:                                                          }
+  924:                                                          else    // add a bot to the game, which will get added to team1
+  925:                                                          {
+  926:                                                                  spawn_bot(NULL);
+  927:                                                          }
+  928:                                                  }
+  929:                                                  else    // the game needs more players
+  930:                                                      if (team2 < ctf_auto_teams->value ) // ~~JLH fix respawn forever
+  931:                                                          {
+  932:                                                                  spawn_bot(NULL);
+  933:                                                          }
+  934:                                          }
+  935:                                  }
+  936:                                  else    // teams are equal
+  937:                                  {
+  938:                                          if (team1 > ctf_auto_teams->value)
+  939:                                          {
+  940:                                                  if (bot_team1 && bot_team2)
+  941:                                                  {
+  942:                                                          // drop the lowest scoring bot from team1 & team2
+  943:                                                          botDisconnect(bot_team1);
+  944:                                                          botDisconnect(bot_team2);
+  945:                                                  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1141:  
+ 1142:                                  respawn_bots[i][0] = '\0';
+ 1143:                                  respawn_bot_skins[i][0] = '\0';
+ 1144:                                  respawn_bot_lives[i] = 0;
+ 1145:                                  respawn_bot_health[i] = 0;
+ 1146:                                  respawn_bot_maxhealth[i] = 0;
+ 1147:                                  respawn_bot_weapon[i][0] = '\0';
+ 1148:                                  respawn_bot_has_inv[i] = false;
+ 1149:                                  respawn_bot_is_rescue[i] = false;
+ 1150:                                  respawn_bot_stowed[i] = false;
+ 1151:  
+ 1152:                                  if (++count > 2)
+ 1153:                                          goto no_spawnbots;
+ 1154:                          }
+ 1155:  
+ 1156:                          respawn_flag = false;
+ 1157:  
+ 1158:                          goto no_spawnbots;
+ 1159:                  }
+ 1160:  
+ 1161:                  // enforce ctf_auto_teams as best as possible, and keep teams even
+ 1162:                  if (ctf->value && ctf_auto_teams->value)
+ 1163:                  {
+ 1164:                          if (last_ctf_teams < (level.time - 1))
+ 1165:                          {
+ 1166:                                  int team1=0, team2=0;
+ 1167:                                  edict_t *bot_team1=NULL, *bot_team2=NULL;
+ 1168:  
+ 1169:                                  // count number of players on each team
+ 1170:                                  for (i=0; i<num_players; i++)
+ 1171:                                  {
+ 1172:                                          if (players[i]->client->resp.ctf_team == CTF_TEAM1)
+ 1173:                                          {
+ 1174:                                                  team1++;
+ 1175:  
+ 1176:                                                  if (players[i]->bot_client)
+ 1177:                                                  {
+ 1178:                                                          if (!bot_team1 || (players[i]->client->resp.score < bot_team1->client->
+ 1179:  resp.score))
+ 1180:                                                                  bot_team1 = players[i];
+ 1181:                                                  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  946:                                          }
+  947:                                          else if (team1 < ctf_auto_teams->value)
+  948:                                          {
+  949:                                                  spawn_bot(NULL);
+  950:                                                  spawn_bot(NULL);
+  951:                                          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1182:                                          }
+ 1183:                                          else if (players[i]->client->resp.ctf_team == CTF_TEAM2)
+ 1184:                                          {
+ 1185:                                                  team2++;
+ 1186:  
+ 1187:                                                  if (players[i]->bot_client)
+ 1188:                                                  {
+ 1189:                                                          if (!bot_team2 || (players[i]->client->resp.score < bot_team2->client->
+ 1190:  resp.score))
+ 1191:                                                                  bot_team2 = players[i];
+ 1192:                                                  }
+ 1193:                                          }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  952:                                  }
+  953:                          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1194:                                  }
+ 1195:  
+ 1196:                                  if (team1 != team2)
+ 1197:                                  {
+ 1198:                                          if (team1 > team2)
+ 1199:                                          {
+ 1200:                                                  if (team1 > ctf_auto_teams->value)
+ 1201:                                                  {
+ 1202:                                                          if (bot_team1)
+ 1203:                                                          {               // drop it
+ 1204:                                                                  botDisconnect(bot_team1);
+ 1205:                                                          }
+ 1206:                                                          else    // add a bot to the game, which will get added to team2
+ 1207:                                                          {
+ 1208:                                                                  spawn_bot(NULL);
+ 1209:                                                          }
+ 1210:                                                  }
+ 1211:                                                  else    // the game needs more players
+ 1212:                                                      if (team1 < ctf_auto_teams->value ) // ~~JLH fix respawn forever
+ 1213:                                                          {
+ 1214:                                                                  spawn_bot(NULL);
+ 1215:                                                          }
+ 1216:                                          }
+ 1217:                                          else    // team2 has more players than team1
+ 1218:                                          {
+ 1219:                                                  if (team2 > ctf_auto_teams->value)
+ 1220:                                                  {
+ 1221:                                                          if (bot_team2)
+ 1222:                                                          {               // drop it
+ 1223:                                                                  botDisconnect(bot_team2);
+ 1224:                                                          }
+ 1225:                                                          else    // add a bot to the game, which will get added to team1
+ 1226:                                                          {
+ 1227:                                                                  spawn_bot(NULL);
+ 1228:                                                          }
+ 1229:                                                  }
+ 1230:                                                  else    // the game needs more players
+ 1231:                                                      if (team2 < ctf_auto_teams->value ) // ~~JLH fix respawn forever
+ 1232:                                                          {
+ 1233:                                                                  spawn_bot(NULL);
+ 1234:                                                          }
+ 1235:                                          }
+ 1236:                                  }
+ 1237:                                  else    // teams are equal
+ 1238:                                  {
+ 1239:                                          if (team1 > ctf_auto_teams->value)
+ 1240:                                          {
+ 1241:                                                  if (bot_team1 && bot_team2)
+ 1242:                                                  {
+ 1243:                                                          // drop the lowest scoring bot from team1 & team2
+ 1244:                                                          botDisconnect(bot_team1);
+ 1245:                                                          botDisconnect(bot_team2);
+ 1246:                                                  }
+ 1247:                                          }
+ 1248:                                          else if (team1 < ctf_auto_teams->value)
+ 1249:                                          {
+ 1250:                                                  spawn_bot(NULL);
+ 1251:                                                  spawn_bot(NULL);
+ 1252:                                          }
+ 1253:                                  }
+ 1254:                          }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  954:                  }
+  955:                  else if (((spawn_bots > 0) || (bot_count < bot_num->value)) && (last_bot_spawn < (level.time - 0.5)))
+  956:                  {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1255:                  }
+ 1256:                  else if (((spawn_bots > 0) || (PocketBotFreeSquadCount () < bot_num->value))
+ 1257:                          && (last_bot_spawn < (level.time - (PocketBotsEnabled () ? 0.15f : 0.5f))))
+ 1258:                  {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+  969:                  }
+  970:                  else if (strlen(bot_name->string) > 1)
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1271:                  }
+ 1272:                  else if (PocketBotsEnabled () && (PocketBotFreeSquadCount () > bot_num->value)
+ 1273:                          && (last_bot_spawn < (level.time - 0.15f)))
+ 1274:                  {
+ 1275:                          edict_t *drop = PocketBotPickFreeSquadDrop ();
+ 1276:                          if (drop)
+ 1277:                                  botDisconnect (drop);
+ 1278:                  }
+ 1279:                  else if (strlen(bot_name->string) > 1)
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+ 1091:                  edict_t *trav, *lowest=NULL;
+ 1092:                  int     i;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1400:                  edict_t *trav, *lowest=NULL;
+ 1401:                  edict_t *lowest_rescue=NULL;
+ 1402:                  int     i;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+ 1093:  
+ 1094:                  // drop the lowest scoring bot
+ 1095:                  for (i=0; i < num_players; i++)
+ 1096:                  {
+ 1097:                          trav = players[i];
+ 1098:  
+ 1099:                          if (!trav->bot_client)
+ 1100:                                  continue;
+ 1101:  
+ 1102:                          if (!lowest || (trav->client->resp.score < lowest->client->resp.score))
+ 1103:                          {
+ 1104:                                  lowest = trav;
+ 1105:                          }
+ 1106:                  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1403:  
+ 1404:                  /* Prefer free-squad drops; never kick still-captured prisoners. */
+ 1405:                  lowest = PocketBotPickFreeSquadDrop ();
+ 1406:                  if (!lowest)
+ 1407:                  {
+ 1408:                          for (i=0; i < num_players; i++)
+ 1409:                          {
+ 1410:                                  trav = players[i];
+ 1411:  
+ 1412:                                  if (!trav->bot_client)
+ 1413:                                          continue;
+ 1414:                                  if (trav->flags & FL_POCKETBOT_CAPTURED)
+ 1415:                                          continue;
+ 1416:  
+ 1417:                                  if (!lowest_rescue || (trav->client->resp.score < lowest_rescue->client->resp.score))
+ 1418:                                          lowest_rescue = trav;
+ 1419:                          }
+ 1420:                          lowest = lowest_rescue;
+ 1421:                  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+ 1107:  
+ 1108:                  if (lowest)             // if NULL, then must be full of real players
+ 1109:                  {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1422:  
+ 1423:                  if (lowest)             // if NULL, then must be full of real players / captives
+ 1424:                  {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+ 1200:  
+ 1201:  no_spawnbots:
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1515:  
+ 1516:          }       /* PocketBot bot_ready scope */
+ 1517:  
+ 1518:  no_spawnbots:
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+ 1202:  
+ 1203:          // run bot animations
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1519:  
+ 1520:          PocketBotRescueFrame ();
+ 1521:  
+ 1522:          // run bot animations
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+ 1209:                          {
+ 1210:                                  bot_AnimateFrames(players[i]);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1528:                          {
+ 1529:                                  if (players[i]->flags & FL_POCKETBOT_STOWED)
+ 1530:                                          continue;
+ 1531:  
+ 1532:                                  bot_AnimateFrames(players[i]);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+ 1212:                                  // check for a bot that has stopped thinking
+ 1213:                                  if (players[i]->nextthink < (level.time - 0.2))
+ 1214:                                          players[i]->nextthink = level.time + 0.1;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1534:                                  // check for a bot that has stopped thinking
+ 1535:                                  if (!(players[i]->flags & FL_POCKETBOT_CAPTURED)
+ 1536:                                          && players[i]->nextthink < (level.time - 0.2))
+ 1537:                                          players[i]->nextthink = level.time + 0.1;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_main.c
+ 1221:          // choose a client for monsters to target this frame
+ 1222:  //      AI_SetSightClient ();
+ 1223:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_MAIN.C
+ 1544:          // choose a client for monsters to target this frame
+ 1545:          AI_SetSightClient ();
+ 1546:  
+*****
+

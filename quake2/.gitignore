@@ -1,0 +1,120 @@
+# PocketBot / KMQuake2 source tree.
+# Working copies, game installs, and build outputs stay on disk.
+# This file only decides what Git will track.
+
+# ---------------------------------------------------------------------------
+# Build outputs that the Visual Studio projects regenerate
+# PocketBot Release|Win32 writes kmq2gamex86.dll beside its sources.
+# The VS2015 engine writes kmquake2.exe beside its project.
+# ---------------------------------------------------------------------------
+*.exe
+*.dll
+*.exp
+*.lib.tmp
+*.obj
+*.o
+*.iobj
+*.ipdb
+*.idb
+*.pch
+*.pdb
+*.ilk
+*.res
+*.tlog
+*.recipe
+*.lastbuildstate
+*.FileListAbsolute.txt
+*.d
+bin/
+[Dd]ebug/
+[Rr]elease/
+x64/
+ipch/
+
+# Prebuilt extractfuncs copies. Source and scripts live in extractfuncs/.
+extractfuncs_i386
+extractfuncs_x64
+
+# ---------------------------------------------------------------------------
+# Visual Studio caches. *.user holds machine-local debugger settings.
+# ---------------------------------------------------------------------------
+.vs/
+*.ncb
+*.sdf
+*.ipch
+*.opt
+*.plg
+*.suo
+*.user
+*.aps
+*.clw
+*.sbr
+*.VC.db
+*.VC.opendb
+
+# ---------------------------------------------------------------------------
+# Local deploy helper. It contains this machine's Steam install path.
+# ---------------------------------------------------------------------------
+kmq2_mods/PocketBot/_deploy_dll.ps1
+
+# ---------------------------------------------------------------------------
+# Commercial and third-party game content. None of this is required to compile.
+# Developed defaults such as loadouts.cfg stay tracked.
+# Route files (*.rt3 / *.rtz) and bots.cfg are not ignored: commit those
+# when a developed copy is placed in this tree.
+# ---------------------------------------------------------------------------
+*.pak
+*.pk2
+*.pk3
+*.pkz
+*.bsp
+*.aas
+*.md2
+*.md3
+*.md5mesh
+*.md5anim
+*.pcx
+*.wal
+*.wav
+*.ogg
+*.roq
+*.cin
+baseq2/
+rogue/
+xatrix/
+ctf/
+
+# ---------------------------------------------------------------------------
+# Saves, logs, crash dumps, and runtime junk
+# ---------------------------------------------------------------------------
+*.log
+*.sav
+*.dmp
+*.mdmp
+qconsole.log
+console.log
+save/
+saves/
+*.tmp
+*.bak
+*.bak-*
+
+# ---------------------------------------------------------------------------
+# Python, editors, and secrets
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.pem
+credentials.json
+secrets.json
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Old hosting scripts from the upstream tree
+bitbucket_set_app_pwd.sh
+push_bitbucket.sh
+pull_bitbucket.sh

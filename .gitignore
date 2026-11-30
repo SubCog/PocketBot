@@ -1,0 +1,9 @@
+# Repo-wide junk. Component rules live in launcher/.gitignore and quake2/.gitignore.
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+.env
+*.pem
+credentials.json
+secrets.json

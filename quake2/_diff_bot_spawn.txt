@@ -1,0 +1,49 @@
+﻿Comparing files C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_spawn.c and C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_SPAWN.C
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_spawn.c
+   81:  #include "aj_statusbars.h"
+   82:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_SPAWN.C
+   81:  #include "aj_statusbars.h"
+   82:  #include "pb_tether.h"
+   83:  
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_spawn.c
+  120:          self->viewheight = 22;
+  121:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_SPAWN.C
+  121:          self->viewheight = 22;
+  122:          PocketBotOnBotSpawned (self);
+  123:  
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_spawn.c
+  242:  
+  243:          if (!deathmatch->value)
+  244:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_SPAWN.C
+  244:  
+  245:          if (!deathmatch->value && !PocketBotsEnabled())
+  246:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_spawn.c
+  247:  
+  248:          if ((!bot_calc_nodes->value) && !loaded_trail_flag)
+  249:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_SPAWN.C
+  249:  
+  250:          // PocketBot hybrid maps often have no Ultra route file; allow spawn and roam locally.
+  251:          if ((!bot_calc_nodes->value) && !loaded_trail_flag && !PocketBotsEnabled())
+  252:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\bot_spawn.c
+  541:          walkmonster_start(bot);
+  542:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\BOT_SPAWN.C
+  544:          walkmonster_start(bot);
+  545:          PocketBotOnBotSpawned (bot);
+  546:  
+*****
+

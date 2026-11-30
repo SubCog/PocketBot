@@ -1,0 +1,234 @@
+﻿Comparing files C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c and C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  311:  
+  312:          if ((coop->value) && (ent->item->flags & IT_STAY_COOP) && (quantity > 0))
+  313:                  return false;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  311:  
+  312:          if (ItemUsesCoopStay() && (ent->item->flags & IT_STAY_COOP) && (quantity > 0))
+  313:                  return false;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  316:  
+  317:          if (deathmatch->value)
+  318:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  316:  
+  317:          if (ItemUsesDeathmatchRespawn())
+  318:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  357:  {
+  358:          if ( !deathmatch->value ) {
+  359:                  ent->max_health += 1;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  357:  {
+  358:          if ( !ItemUsesDeathmatchRespawn() ) {
+  359:                  ent->max_health += 1;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  376:  {
+  377:          if (!deathmatch->value) {
+  378:                  other->max_health += 1;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  376:  {
+  377:          if (!ItemUsesDeathmatchRespawn()) {
+  378:                  other->max_health += 1;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  388:  
+  389:          if (!(ent->spawnflags & DROPPED_ITEM) && (deathmatch->value))
+  390:                  SetRespawn (ent, ent->item->quantity);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  388:  
+  389:          if (!(ent->spawnflags & DROPPED_ITEM) && ItemUsesDeathmatchRespawn())
+  390:                  SetRespawn (ent, ent->item->quantity);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  403:  
+  404:          if (!(ent->spawnflags & DROPPED_ITEM) && (deathmatch->value))
+  405:                  SetRespawn (ent, ent->item->quantity);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  403:  
+  404:          if (!(ent->spawnflags & DROPPED_ITEM) && ItemUsesDeathmatchRespawn())
+  405:                  SetRespawn (ent, ent->item->quantity);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  449:  
+  450:          if (!(ent->spawnflags & DROPPED_ITEM) && (deathmatch->value))
+  451:                  SetRespawn (ent, ent->item->quantity);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  449:  
+  450:          if (!(ent->spawnflags & DROPPED_ITEM) && ItemUsesDeathmatchRespawn())
+  451:                  SetRespawn (ent, ent->item->quantity);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  586:          }
+  587:          if (!(ent->spawnflags & DROPPED_ITEM) && (deathmatch->value))
+  588:                  SetRespawn (ent, ent->item->quantity);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  586:          }
+  587:          if (!(ent->spawnflags & DROPPED_ITEM) && ItemUsesDeathmatchRespawn())
+  588:                  SetRespawn (ent, ent->item->quantity);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  667:  
+  668:          if ((coop->value) && (ent->item->flags & IT_STAY_COOP) && (quantity > 0))
+  669:                  return false;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  667:  
+  668:          if (ItemUsesCoopStay() && (ent->item->flags & IT_STAY_COOP) && (quantity > 0))
+  669:                  return false;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  672:  
+  673:          if (deathmatch->value)
+  674:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  672:  
+  673:          if (ItemUsesDeathmatchRespawn())
+  674:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  819:  
+  820:          if ((coop->value) && (ent->item->flags & IT_STAY_COOP) && (quantity > 0))
+  821:                  return false;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  819:  
+  820:          if (ItemUsesCoopStay() && (ent->item->flags & IT_STAY_COOP) && (quantity > 0))
+  821:                  return false;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+  828:  
+  829:          if (deathmatch->value)
+  830:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+  828:  
+  829:          if (ItemUsesDeathmatchRespawn())
+  830:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 1040:  {
+ 1041:          if (coop->value)
+ 1042:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 1040:  {
+ 1041:          if (ItemUsesCoopStay())
+ 1042:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 1152:          {
+ 1153:                  if (other->client->pers.weapon != ent->item && ( !deathmatch->value || other->client->pers.weapon == FindItem("
+ 1154:  blaster") ) )
+ 1155:                          other->client->newweapon = ent->item;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 1152:          {
+ 1153:                  if (other->client->pers.weapon != ent->item && ( !ItemUsesDeathmatchRespawn() || other->client->pers.weapon == 
+ 1154:  FindItem("blaster") ) )
+ 1155:                          other->client->newweapon = ent->item;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 1157:  
+ 1158:          if (!(ent->spawnflags & (DROPPED_ITEM | DROPPED_PLAYER_ITEM)) && (deathmatch->value))
+ 1159:                  SetRespawn (ent, 30);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 1157:  
+ 1158:          if (!(ent->spawnflags & (DROPPED_ITEM | DROPPED_PLAYER_ITEM)) && ItemUsesDeathmatchRespawn())
+ 1159:                  SetRespawn (ent, 30);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 1198:  
+ 1199:          if ( !(self->spawnflags & DROPPED_ITEM) && (deathmatch->value) )
+ 1200:                  SetRespawn (self, 20);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 1198:  
+ 1199:          if ( !(self->spawnflags & DROPPED_ITEM) && ItemUsesDeathmatchRespawn() )
+ 1200:                  SetRespawn (self, 20);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 1263:          {
+ 1264:                  if ( !(int)deathmatch->value )
+ 1265:                  {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 1263:          {
+ 1264:                  if ( !ItemUsesDeathmatchRespawn() )
+ 1265:                  {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 1282:          {
+ 1283:                  if ( !(ent->spawnflags & DROPPED_ITEM) && (deathmatch->value) )
+ 1284:                          SetRespawn (ent, 30);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 1282:          {
+ 1283:                  if ( !(ent->spawnflags & DROPPED_ITEM) && ItemUsesDeathmatchRespawn() )
+ 1284:                          SetRespawn (ent, 30);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 1402:  
+ 1403:          if (!(ent->spawnflags & DROPPED_ITEM) && (deathmatch->value))
+ 1404:                  SetRespawn (ent, 20);
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 1402:  
+ 1403:          if (!(ent->spawnflags & DROPPED_ITEM) && ItemUsesDeathmatchRespawn())
+ 1404:                  SetRespawn (ent, 20);
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 1462:  
+ 1463:          if (deathmatch->value)
+ 1464:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 1462:  
+ 1463:          if (ItemUsesDeathmatchRespawn())
+ 1464:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 1571:  
+ 1572:          if (!((coop->value) &&  (ent->item->flags & IT_STAY_COOP)) || (ent->spawnflags & (DROPPED_ITEM | DROPPED_PLAYER_ITEM)))
+ 1573:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 1571:  
+ 1572:          if (!(ItemUsesCoopStay() &&  (ent->item->flags & IT_STAY_COOP)) || (ent->spawnflags & (DROPPED_ITEM | DROPPED_PLAYER_IT
+ 1573:  EM)))
+ 1574:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 2008:  
+ 2009:          if (coop->value && (strcmp(ent->classname, "key_power_cube") == 0))
+ 2010:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 2009:  
+ 2010:          if (ItemUsesCoopStay() && (strcmp(ent->classname, "key_power_cube") == 0))
+ 2011:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\g_items.c
+ 2015:          // don't let them drop items that stay in a coop game
+ 2016:          if ((coop->value) && (item->flags & IT_STAY_COOP))
+ 2017:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\G_ITEMS.C
+ 2016:          // don't let them drop items that stay in a coop game
+ 2017:          if (ItemUsesCoopStay() && (item->flags & IT_STAY_COOP))
+ 2018:          {
+*****
+

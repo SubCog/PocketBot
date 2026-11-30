@@ -1,0 +1,893 @@
+﻿Comparing files C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c and C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+   14:  #include "e_hook.h"
+   15:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+   14:  #include "e_hook.h"
+   15:  #include "pb_loadout.h"
+   16:  
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+  109:  {
+  110:          if (!coop->value)
+  111:                  return;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+  110:  {
+  111:          if (!coop->value && !PocketBotsEnabled())
+  112:                  return;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+  127:  {
+  128:          if (!deathmatch->value)
+  129:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+  128:  {
+  129:          // PocketBot hybrid keeps SP/coop starts, so drop DM pads entirely.
+  130:          if (!deathmatch->value || PocketBotsEnabled())
+  131:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+  147:  {
+  148:          if (!coop->value)
+  149:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+  149:  {
+  150:          if (!coop->value && !PocketBotsEnabled())
+  151:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+  180:  {
+  181:          if (!coop->value)
+  182:          {
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+  182:  {
+  183:          if (!coop->value && !PocketBotsEnabled())
+  184:          {
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+  742:  
+  743:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+  744:  
+  745:          /* PocketBot: death drops loadout carry G╟÷ respawn uses map loadout. */
+  746:          if (PocketBotsEnabled () && self && !self->bot_client)
+  747:                  PocketBotMarkInventoryCarry (false);
+  748:  
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1035:                  game.clients[i].pers.powerArmorActive = (ent->flags & FL_POWER_ARMOR);
+ 1036:                  if (coop->value)
+ 1037:                          game.clients[i].pers.score = ent->client->resp.score;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1040:                  game.clients[i].pers.powerArmorActive = (ent->flags & FL_POWER_ARMOR);
+ 1041:                  if (coop->value || PocketBotsEnabled ())
+ 1042:                          game.clients[i].pers.score = ent->client->resp.score;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1047:                  ent->flags |= FL_POWER_ARMOR;
+ 1048:          if (coop->value)
+ 1049:                  ent->client->resp.score = ent->client->pers.score;
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1052:                  ent->flags |= FL_POWER_ARMOR;
+ 1053:          if (coop->value || PocketBotsEnabled ())
+ 1054:                  ent->client->resp.score = ent->client->pers.score;
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1250:  
+ 1251:  
+ 1252:  /*
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1255:  
+ 1256:  /*
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1253:  ===========
+ 1254:  SelectSpawnPoint
+ 1255:  
+ 1256:  Chooses a player start, deathmatch start, coop start, etc
+ 1257:  ============
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1257:  ===========
+ 1258:  PocketBotOriginBlocked / PocketBotFixSpawnOrigin
+ 1259:  
+ 1260:  SP maps often have one start pad. After a wipe, bots cannot KillBox the human,
+ 1261:  so everyone stacks and freezes. Jitter until the bbox is clear of living players.
+ 1262:  ============
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1258:  */
+ 1259:  void SelectSpawnPoint (edict_t *ent, vec3_t origin, vec3_t angles)
+ 1260:  {
+ 1261:          edict_t *spot = NULL;
+ 1262:  
+ 1263:          if (deathmatch->value)
+ 1264:  // ZOID
+ 1265:                  if (ctf->value)
+ 1266:                          spot = SelectCTFSpawnPoint(ent);
+ 1267:                  else
+ 1268:  // ZOID
+ 1269:                  spot = SelectDeathmatchSpawnPoint ();
+ 1270:          else if (coop->value)
+ 1271:                  spot = SelectCoopSpawnPoint (ent);
+ 1272:  
+ 1273:          // find a single player start spot
+ 1274:          if (!spot)
+ 1275:          {
+ 1276:                  while ((spot = G_Find (spot, FOFS(classname), "info_player_start")) != NULL)
+ 1277:                  {
+ 1278:                          if (!game.spawnpoint[0] && !spot->targetname)
+ 1279:                                  break;
+ 1280:  
+ 1281:                          if (!game.spawnpoint[0] || !spot->targetname)
+ 1282:                                  continue;
+ 1283:  
+ 1284:                          if (Q_stricmp(game.spawnpoint, spot->targetname) == 0)
+ 1285:                                  break;
+ 1286:                  }
+ 1287:  
+ 1288:                  if (!spot)
+ 1289:                  {
+ 1290:                          if (!game.spawnpoint[0])
+ 1291:                          {       // there wasn't a spawnpoint without a target, so use any
+ 1292:                                  spot = G_Find (spot, FOFS(classname), "info_player_start");
+ 1293:                          }
+ 1294:                          if (!spot)
+ 1295:                                  gi.error ("Couldn't find spawn point %s\n", game.spawnpoint);
+ 1296:                  }
+ 1297:          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1263:  */
+ 1264:  #define PB_SPAWN_CLEARANCE      80.0f
+ 1265:  
+ 1266:  static qboolean PocketBotOriginBlocked (edict_t *self, vec3_t origin)
+ 1267:  {
+ 1268:          trace_t tr;
+ 1269:          vec3_t  mins = {-16, -16, -24};
+ 1270:          vec3_t  maxs = {16, 16, 32};
+ 1271:          vec3_t  diff;
+ 1272:          edict_t *other;
+ 1273:          int             i;
+ 1274:  
+ 1275:          if (gi.pointcontents (origin) & (CONTENTS_SOLID | CONTENTS_LAVA | CONTENTS_SLIME))
+ 1276:                  return true;
+ 1277:  
+ 1278:          tr = gi.trace (origin, mins, maxs, origin, self, MASK_PLAYERSOLID);
+ 1279:          if (tr.startsolid || tr.allsolid)
+ 1280:                  return true;
+ 1281:  
+ 1282:          for (i = 0; i < num_players; i++)
+ 1283:          {
+ 1284:                  other = players[i];
+ 1285:                  if (!other || !other->inuse || other == self)
+ 1286:                          continue;
+ 1287:                  if (other->health <= 0 || other->solid == SOLID_NOT)
+ 1288:                          continue;
+ 1289:                  if (other->flags & (FL_POCKETBOT_STOWED | FL_POCKETBOT_CAPTURED))
+ 1290:                          continue;
+ 1291:  
+ 1292:                  VectorSubtract (other->s.origin, origin, diff);
+ 1293:                  if (VectorLength (diff) < PB_SPAWN_CLEARANCE)
+ 1294:                          return true;
+ 1295:          }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1298:  
+ 1299:          VectorCopy (spot->s.origin, origin);
+ 1300:          origin[2] += 9;
+ 1301:          VectorCopy (spot->s.angles, angles);
+ 1302:  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1296:  
+ 1297:          return false;
+ 1298:  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1303:  
+ 1304:  //======================================================================
+ 1305:  
+ 1306:  
+ 1307:  void InitBodyQue (void)
+ 1308:  {
+ 1309:          int             i;
+ 1310:          edict_t *ent;
+ 1311:  
+ 1312:          level.body_que = 0;
+ 1313:          for (i=0; i<BODY_QUEUE_SIZE ; i++)
+ 1314:          {
+ 1315:                  ent = G_Spawn();
+ 1316:                  ent->classname = "bodyque";
+ 1317:          }
+ 1318:  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1299:  
+ 1300:  /* Drop a candidate XY onto ground; return false if no standable floor. */
+ 1301:  static qboolean PocketBotTrySpawnSpot (edict_t *ent, vec3_t spot, vec3_t mins, vec3_t maxs)
+ 1302:  {
+ 1303:          vec3_t  end;
+ 1304:          trace_t tr;
+ 1305:  
+ 1306:          VectorCopy (spot, end);
+ 1307:          end[2] -= 96.0f;
+ 1308:          tr = gi.trace (spot, mins, maxs, end, ent, MASK_PLAYERSOLID);
+ 1309:          if (tr.startsolid || tr.allsolid || tr.fraction >= 1.0f)
+ 1310:                  return false;
+ 1311:  
+ 1312:          VectorCopy (tr.endpos, spot);
+ 1313:          spot[2] += 1.0f;
+ 1314:          return !PocketBotOriginBlocked (ent, spot);
+ 1315:  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1319:  
+ 1320:  void Body_droptofloor(edict_t *ent)
+ 1321:  {
+ 1322:          trace_t         tr;
+ 1323:          vec3_t          dest;
+ 1324:          float           *v;
+ 1325:  
+ 1326:          v = tv(-15,-15,-24);
+ 1327:          VectorCopy (v, ent->mins);
+ 1328:          v = tv(15,15,15);
+ 1329:          VectorCopy (v, ent->maxs);
+ 1330:  
+ 1331:          v = tv(0,0,-128);
+ 1332:          VectorAdd (ent->s.origin, v, dest);
+ 1333:  
+ 1334:          ent->s.origin[2] += 32;
+ 1335:  
+ 1336:          tr = gi.trace (ent->s.origin, ent->mins, ent->maxs, dest, ent, MASK_SOLID);
+ 1337:  
+ 1338:          VectorCopy(tr.endpos, ent->s.origin);
+ 1339:  
+ 1340:          gi.linkentity(ent);
+ 1341:  
+ 1342:          if (tr.ent)
+ 1343:                  ent->nextthink = level.time + 0.1;
+ 1344:  }
+ 1345:  
+ 1346:  void body_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point)
+ 1347:  {
+ 1348:          int     n;
+ 1349:  
+ 1350:          if (self->health < player_gib_health->value)
+ 1351:          {
+ 1352:                  gi.sound (self, CHAN_BODY, gi.soundindex ("misc/udeath.wav"), 1, ATTN_NORM, 0);
+ 1353:                  for (n= 0; n < 4; n++)
+ 1354:                          ThrowGib (self, "models/objects/gibs/sm_meat/tris.md2", damage, GIB_ORGANIC);
+ 1355:                  self->s.origin[2] -= 48;
+ 1356:                  if (mega_gibs->value) //mega gibs
+ 1357:                  {
+ 1358:                          ThrowGib (self, "models/objects/gibs/arm/tris.md2", damage, GIB_ORGANIC);
+ 1359:                          ThrowGib (self, "models/objects/gibs/arm/tris.md2", damage, GIB_ORGANIC);
+ 1360:                          ThrowGib (self, "models/objects/gibs/leg/tris.md2", damage, GIB_ORGANIC);
+ 1361:                          ThrowGib (self, "models/objects/gibs/leg/tris.md2", damage, GIB_ORGANIC);
+ 1362:                          ThrowGib (self, "models/objects/gibs/bone/tris.md2", damage, GIB_ORGANIC);
+ 1363:                          ThrowGib (self, "models/objects/gibs/bone2/tris.md2", damage, GIB_ORGANIC);
+ 1364:                  }
+ 1365:                  ThrowClientHead (self, damage);
+ 1366:                  self->takedamage = DAMAGE_NO;
+ 1367:          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1316:  
+ 1317:  void PocketBotFixSpawnOrigin (edict_t *ent, vec3_t origin)
+ 1318:  {
+ 1319:          vec3_t  base, spot, mins, maxs;
+ 1320:          float   ang, radius;
+ 1321:          int             attempt, spoke, slot;
+ 1322:          qboolean        need_spread;
+ 1323:  
+ 1324:          if (!ent || !PocketBotsEnabled ())
+ 1325:                  return;
+ 1326:  
+ 1327:          VectorSet (mins, -16, -16, -24);
+ 1328:          VectorSet (maxs, 16, 16, 32);
+ 1329:          VectorCopy (origin, base);
+ 1330:  
+ 1331:          /* Bots always take a unique ring slot so they don't land on the pad
+ 1332:             origin even when the clearance check still looks free. */
+ 1333:          need_spread = ent->bot_client || PocketBotOriginBlocked (ent, origin);
+ 1334:          if (!need_spread)
+ 1335:                  return;
+ 1336:  
+ 1337:          slot = (ent - g_edicts) % 16;
+ 1338:          ang = slot * ((float)M_PI * 2.0f / 16.0f);
+ 1339:          radius = 48.0f + (slot % 4) * 20.0f;
+ 1340:          spot[0] = base[0] + (float)cos (ang) * radius;
+ 1341:          spot[1] = base[1] + (float)sin (ang) * radius;
+ 1342:          spot[2] = base[2] + 24.0f;
+ 1343:          if (PocketBotTrySpawnSpot (ent, spot, mins, maxs))
+ 1344:          {
+ 1345:                  VectorCopy (spot, origin);
+ 1346:                  return;
+ 1347:          }
+ 1348:  
+ 1349:          for (attempt = 0; attempt < 16; attempt++)
+ 1350:          {
+ 1351:                  radius = 40.0f + attempt * 24.0f;
+ 1352:                  for (spoke = 0; spoke < 16; spoke++)
+ 1353:                  {
+ 1354:                          ang = spoke * ((float)M_PI * 2.0f / 16.0f) + attempt * 0.17f + slot * 0.05f;
+ 1355:                          spot[0] = base[0] + (float)cos (ang) * radius;
+ 1356:                          spot[1] = base[1] + (float)sin (ang) * radius;
+ 1357:                          spot[2] = base[2] + 24.0f + (attempt & 1) * 16.0f;
+ 1358:  
+ 1359:                          if (PocketBotTrySpawnSpot (ent, spot, mins, maxs))
+ 1360:                          {
+ 1361:                                  VectorCopy (spot, origin);
+ 1362:                                  return;
+ 1363:                          }
+ 1364:                  }
+ 1365:          }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1369:  
+ 1370:  void CopyToBodyQue (edict_t *ent)
+ 1371:  {
+ 1372:          edict_t         *body;
+ 1373:  
+ 1374:          // grab a body que and cycle to the next one
+ 1375:          body = &g_edicts[(int)maxclients->value + level.body_que + 1];
+ 1376:          level.body_que = (level.body_que + 1) % BODY_QUEUE_SIZE;
+ 1377:  
+ 1378:          // FIXME: send an effect on the removed body
+ 1379:  
+ 1380:          gi.unlinkentity (ent);
+ 1381:  
+ 1382:          gi.unlinkentity (body);
+ 1383:          body->s = ent->s;
+ 1384:          body->s.number = body - g_edicts;
+ 1385:  
+ 1386:          body->svflags = ent->svflags;
+ 1387:          VectorCopy (ent->mins, body->mins);
+ 1388:          VectorCopy (ent->maxs, body->maxs);
+ 1389:          VectorCopy (ent->absmin, body->absmin);
+ 1390:          VectorCopy (ent->absmax, body->absmax);
+ 1391:          VectorCopy (ent->size, body->size);
+ 1392:          body->solid = ent->solid;
+ 1393:          body->clipmask = ent->clipmask;
+ 1394:          body->owner = ent->owner;
+ 1395:          body->movetype = ent->movetype;
+ 1396:  
+ 1397:          body->die = body_die;
+ 1398:          body->takedamage = DAMAGE_YES;
+ 1399:  
+ 1400:          gi.linkentity (body);
+ 1401:  
+ 1402:  //      body->nextthink = level.time + 0.2;
+ 1403:  //      body->think = Body_droptofloor;
+ 1404:  }
+ 1405:  
+ 1406:  
+ 1407:  void respawn (edict_t *self)
+ 1408:  {
+ 1409:  
+ 1410:          if (deathmatch->value || coop->value)
+ 1411:          {
+ 1412:                  CopyToBodyQue (self);
+ 1413:                  PutClientInServer (self);
+ 1414:  
+ 1415:                  // add a teleportation effect
+ 1416:                  self->s.event = EV_PLAYER_TELEPORT;
+ 1417:  
+ 1418:                  // hold in place briefly
+ 1419:                  self->client->ps.pmove.pm_flags = PMF_TIME_TELEPORT;
+ 1420:                  self->client->ps.pmove.pm_time = 14;
+ 1421:  
+ 1422:  // AJ
+ 1423:                  // Expert: prevent grappling on immediate respawn
+ 1424:                  if (sk_hook_style->value == 0)
+ 1425:                          self->client->hook_frame = level.framenum + 1;
+ 1426:  // end AJ
+ 1427:  
+ 1428:                  self->client->respawn_time = level.time;
+ 1429:  // AJ - update the HUD
+ 1430:                  lithium_updatestats(self);
+ 1431:  // end AJ
+ 1432:  
+ 1433:          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1367:  
+ 1368:  /*
+ 1369:  ===========
+ 1370:  SelectPocketBotSpawnPoint
+ 1371:  
+ 1372:  Hybrid PocketBot keeps deathmatch forced for bot slots, but players and bots
+ 1373:  should still enter the map from SP / coop starts.
+ 1374:  ============
+ 1375:  */
+ 1376:  edict_t *SelectPocketBotSpawnPoint (edict_t *ent)
+ 1377:  {
+ 1378:          edict_t *spot = NULL;
+ 1379:          edict_t *spots[64];
+ 1380:          edict_t *bestspot = NULL;
+ 1381:          char    *target;
+ 1382:          int             count = 0;
+ 1383:          int             i;
+ 1384:          float   bestdistance = -1;
+ 1385:          float   range;
+ 1386:  
+ 1387:          // Real players keep the normal single-player start (checkpoint aware).
+ 1388:          if (!ent->bot_client)
+ 1389:          {
+ 1390:                  while ((spot = G_Find (spot, FOFS(classname), "info_player_start")) != NULL)
+ 1391:                  {
+ 1392:                          if (!game.spawnpoint[0] && !spot->targetname)
+ 1393:                                  return spot;
+ 1394:  
+ 1395:                          if (!game.spawnpoint[0] || !spot->targetname)
+ 1396:                                  continue;
+ 1397:  
+ 1398:                          if (Q_stricmp(game.spawnpoint, spot->targetname) == 0)
+ 1399:                                  return spot;
+ 1400:                  }
+ 1401:  
+ 1402:                  spot = G_Find (NULL, FOFS(classname), "info_player_start");
+ 1403:                  if (spot)
+ 1404:                          return spot;
+ 1405:          }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1434:  
+ 1435:          // restart the entire server
+ 1436:          //ScarFace- disabled this, it's annoying
+ 1437:          if (!deathmatch->value && !coop->value)
+ 1438:                  gi.AddCommandString ("menu_loadgame\n");
+ 1439:  }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1406:  
+ 1407:          // Bots: only pads for the *current* checkpoint (same rule as SelectCoopSpawnPoint).
+ 1408:          // An empty game.spawnpoint must NOT match every named coop pad on the map G╟÷
+ 1409:          // that plus "farthest from players" was sending the first bot deep into base1.
+ 1410:          spot = NULL;
+ 1411:          while ((spot = G_Find (spot, FOFS(classname), "info_player_coop")) != NULL)
+ 1412:          {
+ 1413:                  if (count >= 64)
+ 1414:                          break;
+ 1415:                  target = spot->targetname ? spot->targetname : "";
+ 1416:                  if (Q_stricmp(game.spawnpoint, target) == 0)
+ 1417:                          spots[count++] = spot;
+ 1418:          }
+ 1419:  
+ 1420:          spot = NULL;
+ 1421:          while ((spot = G_Find (spot, FOFS(classname), "info_player_coop_lava")) != NULL)
+ 1422:          {
+ 1423:                  if (count >= 64)
+ 1424:                          break;
+ 1425:                  target = spot->targetname ? spot->targetname : "";
+ 1426:                  if (Q_stricmp(game.spawnpoint, target) == 0)
+ 1427:                          spots[count++] = spot;
+ 1428:          }
+ 1429:  
+ 1430:          // Include the matching player start(s) for this checkpoint only.
+ 1431:          spot = NULL;
+ 1432:          while ((spot = G_Find (spot, FOFS(classname), "info_player_start")) != NULL)
+ 1433:          {
+ 1434:                  if (count >= 64)
+ 1435:                          break;
+ 1436:  
+ 1437:                  if (!game.spawnpoint[0] && !spot->targetname)
+ 1438:                  {
+ 1439:                          spots[count++] = spot;
+ 1440:                          continue;
+ 1441:                  }
+ 1442:  
+ 1443:                  if (game.spawnpoint[0] && spot->targetname
+ 1444:                          && Q_stricmp(game.spawnpoint, spot->targetname) == 0)
+ 1445:                          spots[count++] = spot;
+ 1446:          }
+ 1447:  
+ 1448:          if (!count)
+ 1449:                  return NULL;
+ 1450:  
+ 1451:          /* Prefer an unoccupied pad in this checkpoint cluster. */
+ 1452:          for (i = 0; i < count; i++)
+ 1453:          {
+ 1454:                  vec3_t  probe;
+ 1455:  
+ 1456:                  VectorCopy (spots[i]->s.origin, probe);
+ 1457:                  probe[2] += 9.0f;
+ 1458:                  if (PocketBotOriginBlocked (ent, probe))
+ 1459:                          continue;
+ 1460:  
+ 1461:                  range = PlayersRangeFromSpot (spots[i]);
+ 1462:                  if (range > bestdistance)
+ 1463:                  {
+ 1464:                          bestdistance = range;
+ 1465:                          bestspot = spots[i];
+ 1466:                  }
+ 1467:          }
+ 1468:  
+ 1469:          if (bestspot)
+ 1470:                  return bestspot;
+ 1471:  
+ 1472:          /* All occupied: fall back to farthest (FixSpawnOrigin will jitter). */
+ 1473:          bestdistance = -1;
+ 1474:          for (i = 0; i < count; i++)
+ 1475:          {
+ 1476:                  range = PlayersRangeFromSpot (spots[i]);
+ 1477:                  if (range > bestdistance)
+ 1478:                  {
+ 1479:                          bestdistance = range;
+ 1480:                          bestspot = spots[i];
+ 1481:                  }
+ 1482:          }
+ 1483:  
+ 1484:          return bestspot;
+ 1485:  }
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1440:  
+ 1441:  //==============================================================
+ 1442:  
+ 1443:  
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1486:  
+ 1487:  
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1445:  ===========
+ 1446:  PutClientInServer
+ 1447:  
+ 1448:  Called when a player connects to a server or respawns in
+ 1449:  a deathmatch.
+ 1450:  ============
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1489:  ===========
+ 1490:  SelectSpawnPoint
+ 1491:  
+ 1492:  Chooses a player start, deathmatch start, coop start, etc
+ 1493:  ============
+*****
+
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1451:  */
+ 1452:  void ShowGun(edict_t *ent);
+ 1453:  
+ 1454:  void PutClientInServer (edict_t *ent)
+ 1455:  {
+ 1456:          vec3_t  mins = {-16, -16, -24};
+ 1457:          vec3_t  maxs = {16, 16, 32};
+ 1458:          int             index;
+ 1459:          vec3_t  spawn_origin, spawn_angles;
+ 1460:          gclient_t       *client;
+ 1461:          int             i;
+ 1462:          client_persistant_t     saved;
+ 1463:          client_respawn_t        resp;
+ 1464:          bot_team_t      *team;
+ 1465:          lag_trail_t     *lag_trail;
+ 1466:          lag_trail_t     *lag_angles;
+ 1467:          float   latency;
+ 1468:  
+ 1469:          if (!the_client && !ent->bot_client && (num_players <= 1))
+ 1470:                  the_client = ent;
+ 1471:  
+ 1472:          // find a spawn point
+ 1473:          // do it before setting health back up, so farthest
+ 1474:          // ranging doesn't count this client
+ 1475:          if (gamerules && gamerules->value && DMGame.SelectSpawnPoint)           // PGM
+ 1476:                  DMGame.SelectSpawnPoint (ent, spawn_origin, spawn_angles);              // PGM
+ 1477:          else                                                                                                                   
+ 1478:          // PGM
+ 1479:                  SelectSpawnPoint (ent, spawn_origin, spawn_angles);
+ 1480:  
+ 1481:          index = ent-g_edicts-1;
+ 1482:          client = ent->client;
+ 1483:  
+ 1484:          // deathmatch wipes most client data every spawn
+ 1485:          if (deathmatch->value)
+ 1486:          {
+ 1487:                  char            userinfo[MAX_INFO_STRING];
+ 1488:  
+ 1489:                  resp = client->resp;
+ 1490:                  memcpy (userinfo, client->pers.userinfo, sizeof(userinfo));
+ 1491:                  InitClientPersistant (client);
+ 1492:                  ClientUserinfoChanged (ent, userinfo);
+ 1493:          }
+ 1494:          else if (coop->value)
+ 1495:          {
+ 1496:                  int                     n;
+ 1497:                  char            userinfo[MAX_INFO_STRING];
+ 1498:  
+ 1499:                  resp = client->resp;
+ 1500:                  memcpy (userinfo, client->pers.userinfo, sizeof(userinfo));
+ 1501:                  // this is kind of ugly, but it's how we want to handle keys in coop
+ 1502:                  for (n = 0; n < MAX_ITEMS; n++)
+ 1503:                  {
+ 1504:                          if (itemlist[n].flags & IT_KEY)
+ 1505:                                  resp.coop_respawn.inventory[n] = client->pers.inventory[n];
+ 1506:                  }
+ 1507:                  client->pers = resp.coop_respawn;
+ 1508:                  ClientUserinfoChanged (ent, userinfo);
+ 1509:                  if (resp.score > client->pers.score)
+ 1510:                          client->pers.score = resp.score;
+ 1511:          }
+ 1512:          else
+ 1513:          {
+ 1514:                  memset (&resp, 0, sizeof(resp));
+ 1515:          }
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1494:  */
+ 1495:  void SelectSpawnPoint (edict_t *ent, vec3_t origin, vec3_t angles)
+ 1496:  {
+ 1497:          edict_t *spot = NULL;
+ 1498:  
+ 1499:          if (PocketBotsEnabled())
+ 1500:                  spot = SelectPocketBotSpawnPoint (ent);
+ 1501:          else if (deathmatch->value)
+ 1502:  // ZOID
+ 1503:                  if (ctf->value)
+ 1504:                          spot = SelectCTFSpawnPoint(ent);
+ 1505:                  else
+ 1506:  // ZOID
+ 1507:                  spot = SelectDeathmatchSpawnPoint ();
+ 1508:          else if (coop->value)
+ 1509:                  spot = SelectCoopSpawnPoint (ent);
+ 1510:  
+ 1511:          // find a single player start spot
+ 1512:          if (!spot)
+ 1513:          {
+ 1514:                  while ((spot = G_Find (spot, FOFS(classname), "info_player_start")) != NULL)
+ 1515:                  {
+ 1516:                          if (!game.spawnpoint[0] && !spot->targetname)
+ 1517:                                  break;
+ 1518:  
+ 1519:                          if (!game.spawnpoint[0] || !spot->targetname)
+ 1520:                                  continue;
+ 1521:  
+ 1522:                          if (Q_stricmp(game.spawnpoint, spot->targetname) == 0)
+ 1523:                                  break;
+ 1524:                  }
+ 1525:  
+ 1526:                  if (!spot)
+ 1527:                  {
+ 1528:                          /* Soft fallback (stock KMQuake2): chapter / $spawnpoint mismatches
+ 1529:                             and cinematic maps must not kill the session with gi.error. */
+ 1530:                          if (game.spawnpoint[0])
+ 1531:                                  gi.dprintf ("Couldn't find spawn point %s, picking unnamed spawn point\n",
+ 1532:                                          game.spawnpoint);
+ 1533:                          spot = NULL;
+ 1534:                          while ((spot = G_Find (spot, FOFS(classname), "info_player_start")) != NULL)
+ 1535:                          {
+ 1536:                                  if (!spot->targetname)
+ 1537:                                          break;
+ 1538:                          }
+ 1539:                          if (!spot)
+ 1540:                                  spot = G_Find (NULL, FOFS(classname), "info_player_start");
+ 1541:                          if (!spot)
+ 1542:                                  spot = G_Find (NULL, FOFS(classname), "info_player_coop");
+ 1543:                          if (!spot)
+ 1544:                                  spot = G_Find (NULL, FOFS(classname), "info_player_deathmatch");
+ 1545:                          if (!spot)
+ 1546:                          {
+ 1547:                                  gi.dprintf ("Couldn't find any spawn point on %s (spawn=%s) G╟÷ using origin\n",
+ 1548:                                          level.mapname, game.spawnpoint);
+ 1549:                                  VectorCopy (vec3_origin, origin);
+ 1550:                                  VectorCopy (vec3_origin, angles);
+ 1551:                                  return;
+ 1552:                          }
+ 1553:                  }
+ 1554:          }
+*****
+
+Resync Failed.  Files are too different.
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\ULTRA\p_client.c
+ 1516:  
+ 1517:          // clear everything but the persistant data
+ 1518:          saved = client->pers;
+ 1519:          team = client->team;
+ 1520:          lag_trail = client->lag_trail;
+ 1521:          lag_angles = client->lag_angles;
+ 1522:          latency = client->latency;
+ 1523:  
+ 1524:          memset (client, 0, sizeof(*client));
+ 1525:  
+ 1526:          client->pers = saved;
+ 1527:          client->resp = resp;
+ 1528:          client->team = team;
+ 1529:          client->lag_trail = lag_trail;
+ 1530:          client->lag_angles = lag_angles;
+ 1531:          client->latency = latency;
+ 1532:          if (client->pers.health <= 0)
+ 1533:                  InitClientPersistant(client);
+ 1534:  
+ 1535:  // This code was in initclientpersistent but needs ent-> for bot detection
+ 1536:  // AJ - change grapple use from just CTF to dependent on use_hook
+ 1537:  // special case it so that bots still get CTF grapple when hook_offhand set
+ 1538:          if (use_hook->value)
+ 1539:                  client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 1;
+ 1540:          else
+ 1541:          {
+ 1542:                  client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 0;
+ 1543:                  gi.cvar_forceset("grapple", "0");
+ 1544:          }
+ 1545:  
+ 1546:          if (sk_hook_offhand->value && ent->bot_client)
+ 1547:          {
+ 1548:                  client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 1;
+ 1549:                  gi.cvar_forceset("grapple", "1");
+ 1550:          }
+ 1551:  // end AJ
+ 1552:  
+ 1553:          // copy some data from the client to the entity
+ 1554:          FetchClientEntData (ent);
+ 1555:  
+ 1556:          // clear entity values
+ 1557:          ent->groundentity = NULL;
+ 1558:          if (!ent->bot_client)
+ 1559:                  ent->client = &game.clients[index];
+ 1560:          ent->takedamage = DAMAGE_AIM;
+ 1561:          ent->movetype = MOVETYPE_WALK;
+ 1562:          ent->viewheight = 22;
+ 1563:          ent->inuse = true;
+ 1564:          ent->classname = "player";
+ 1565:          ent->mass = 200;
+ 1566:          ent->solid = SOLID_BBOX;
+ 1567:          ent->deadflag = DEAD_NO;
+ 1568:          ent->air_finished = level.time + 12;
+ 1569:          ent->clipmask = MASK_PLAYERSOLID;
+ 1570:          ent->model = "players/male/tris.md2";
+ 1571:  
+ 1572:          if (!ent->bot_client)
+ 1573:          {
+ 1574:                  ent->pain = player_pain;
+ 1575:                  ent->die = player_die;
+ 1576:          }
+ 1577:  
+ 1578:          ent->waterlevel = 0;
+ 1579:          ent->watertype = 0;
+ 1580:          ent->flags &= ~FL_NO_KNOCKBACK;
+ 1581:          ent->svflags &= ~SVF_DEADMONSTER;
+ 1582:  
+ 1583:          VectorCopy (mins, ent->mins);
+ 1584:          VectorCopy (maxs, ent->maxs);
+ 1585:          VectorClear (ent->velocity);
+ 1586:  
+ 1587:          // clear playerstate values
+ 1588:          memset (&ent->client->ps, 0, sizeof(client->ps));
+ 1589:  
+ 1590:          client->ps.pmove.origin[0] = spawn_origin[0]*8;
+ 1591:          client->ps.pmove.origin[1] = spawn_origin[1]*8;
+ 1592:          client->ps.pmove.origin[2] = spawn_origin[2]*8;
+ 1593:  // ZOID
+ 1594:          client->ps.pmove.pm_flags &= ~PMF_NO_PREDICTION;
+ 1595:  // ZOID
+ 1596:  
+ 1597:          if (!ent->bot_client)
+ 1598:          {
+ 1599:                  if (deathmatch->value && ((int)dmflags->value & DF_FIXED_FOV))
+ 1600:                  {
+ 1601:                          client->ps.fov = 90;
+ 1602:                  }
+ 1603:                  else
+ 1604:                  {
+ 1605:                          client->ps.fov = atoi(Info_ValueForKey(client->pers.userinfo, "fov"));
+ 1606:                          if (client->ps.fov < 1)
+ 1607:                                  client->ps.fov = 90;
+ 1608:                          else if (client->ps.fov > 160)
+ 1609:                                  client->ps.fov = 160;
+ 1610:                  }
+ 1611:  
+ 1612:                  client->ps.gunindex = gi.modelindex(client->pers.weapon->view_model);
+ 1613:          }
+ 1614:  
+ 1615:          // clear entity state values
+***** C:\DEV\QUAKE2\POCKETBOT\KMQ2_MODS\POCKETBOT\P_CLIENT.C
+ 1555:  
+ 1556:          VectorCopy (spot->s.origin, origin);
+ 1557:          origin[2] += 9;
+ 1558:          VectorCopy (spot->s.angles, angles);
+ 1559:  }
+ 1560:  
+ 1561:  //======================================================================
+ 1562:  
+ 1563:  
+ 1564:  void InitBodyQue (void)
+ 1565:  {
+ 1566:          int             i;
+ 1567:          edict_t *ent;
+ 1568:  
+ 1569:          level.body_que = 0;
+ 1570:          for (i=0; i<BODY_QUEUE_SIZE ; i++)
+ 1571:          {
+ 1572:                  ent = G_Spawn();
+ 1573:                  ent->classname = "bodyque";
+ 1574:          }
+ 1575:  }
+ 1576:  
+ 1577:  void Body_droptofloor(edict_t *ent)
+ 1578:  {
+ 1579:          trace_t         tr;
+ 1580:          vec3_t          dest;
+ 1581:          float           *v;
+ 1582:  
+ 1583:          v = tv(-15,-15,-24);
+ 1584:          VectorCopy (v, ent->mins);
+ 1585:          v = tv(15,15,15);
+ 1586:          VectorCopy (v, ent->maxs);
+ 1587:  
+ 1588:          v = tv(0,0,-128);
+ 1589:          VectorAdd (ent->s.origin, v, dest);
+ 1590:  
+ 1591:          ent->s.origin[2] += 32;
+ 1592:  
+ 1593:          tr = gi.trace (ent->s.origin, ent->mins, ent->maxs, dest, ent, MASK_SOLID);
+ 1594:  
+ 1595:          VectorCopy(tr.endpos, ent->s.origin);
+ 1596:  
+ 1597:          gi.linkentity(ent);
+ 1598:  
+ 1599:          if (tr.ent)
+ 1600:                  ent->nextthink = level.time + 0.1;
+ 1601:  }
+ 1602:  
+ 1603:  void body_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point)
+ 1604:  {
+ 1605:          int     n;
+ 1606:  
+ 1607:          if (self->health < player_gib_health->value)
+ 1608:          {
+ 1609:                  gi.sound (self, CHAN_BODY, gi.soundindex ("misc/udeath.wav"), 1, ATTN_NORM, 0);
+ 1610:                  for (n= 0; n < 4; n++)
+ 1611:                          ThrowGib (self, "models/objects/gibs/sm_meat/tris.md2", damage, GIB_ORGANIC);
+ 1612:                  self->s.origin[2] -= 48;
+ 1613:                  if (mega_gibs->value) //mega gibs
+ 1614:                  {
+ 1615:                          ThrowGib (self, "models/objects/gibs/arm/tris.md2", damage, GIB_ORGANIC);
+ 1616:                          ThrowGib (self, "models/objects/gibs/arm/tris.md2", damage, GIB_ORGANIC);
+ 1617:                          ThrowGib (self, "models/objects/gibs/leg/tris.md2", damage, GIB_ORGANIC);
+ 1618:                          ThrowGib (self, "models/objects/gibs/leg/tris.md2", damage, GIB_ORGANIC);
+ 1619:                          ThrowGib (self, "models/objects/gibs/bone/tris.md2", damage, GIB_ORGANIC);
+ 1620:                          ThrowGib (self, "models/objects/gibs/bone2/tris.md2", damage, GIB_ORGANIC);
+ 1621:                  }
+ 1622:                  ThrowClientHead (self, damage);
+ 1623:                  self->takedamage = DAMAGE_NO;
+ 1624:          }
+ 1625:  }
+ 1626:  
+ 1627:  void CopyToBodyQue (edict_t *ent)
+ 1628:  {
+ 1629:          edict_t         *body;
+ 1630:  
+ 1631:          // grab a body que and cycle to the next one
+ 1632:          body = &g_edicts[(int)maxclients->value + level.body_que + 1];
+ 1633:          level.body_que = (level.body_que + 1) % BODY_QUEUE_SIZE;
+ 1634:  
+ 1635:          // FIXME: send an effect on the removed body
+ 1636:  
+ 1637:          gi.unlinkentity (ent);
+ 1638:  
+ 1639:          gi.unlinkentity (body);
+ 1640:          body->s = ent->s;
+ 1641:          body->s.number = body - g_edicts;
+ 1642:  
+ 1643:          body->svflags = ent->svflags;
+ 1644:          VectorCopy (ent->mins, body->mins);
+ 1645:          VectorCopy (ent->maxs, body->maxs);
+ 1646:          VectorCopy (ent->absmin, body->absmin);
+ 1647:          VectorCopy (ent->absmax, body->absmax);
+ 1648:          VectorCopy (ent->size, body->size);
+ 1649:          body->solid = ent->solid;
+ 1650:          body->clipmask = ent->clipmask;
+ 1651:          body->owner = ent->owner;
+ 1652:          body->movetype = ent->movetype;
+ 1653:  
+ 1654:          body->die = body_die;
+*****
+
