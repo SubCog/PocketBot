@@ -4,7 +4,7 @@ PocketBot is a Quake II bot mod and a launcher for it. The mod is a continuation
 
 Download the playable Windows build from the [latest release](https://github.com/SubCog/PocketBot/releases/latest).
 
-Each release includes the launcher, the PocketBot game DLL, and route files. It does not include Quake II's commercial game files. You need your own Quake II installation, and KMQuake2 from Knightmare.
+Each release includes the launcher, the PocketBot game DLL, Eraser's `chat.txt`, and route files. It does not include Quake II's commercial game files. You need your own Quake II installation, and KMQuake2 from Knightmare.
 
 ## Lineage
 
@@ -29,7 +29,7 @@ Ryan Feltrin required this notice in any modified Eraser:
 
 1. Install Quake II. PocketBot does not ship `pak0.pak` or any other retail game data.
 2. Download KMQuake2 (`kmquake2.exe`) from [Knightmare's site](https://www.markshan.com/knightmare/).
-3. Download the [latest PocketBot release](https://github.com/SubCog/PocketBot/releases/latest). Copy its `pocketbot` folder next to `kmquake2.exe`. That folder holds the game DLL and the route files.
+3. Download the [latest PocketBot release](https://github.com/SubCog/PocketBot/releases/latest). Copy its `pocketbot` folder next to `kmquake2.exe`. That folder holds the game DLL, `chat.txt`, and the route files.
 4. Start the PocketBot launcher from the release. In Setup, choose `kmquake2.exe` and the `pocketbot` folder beside it.
 
 Maps, bot pools, ratings, and challenge progress are stored in `%APPDATA%\EraserUltraLauncher\`. Replacing this folder does not reset them. The launcher writes its own config into the mod folder when you launch. It does not replace Quake II's `config.cfg` or `autoexec.cfg`.
