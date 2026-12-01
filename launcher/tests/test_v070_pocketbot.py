@@ -171,8 +171,15 @@ class PocketBotLaunchTests(unittest.TestCase):
         self.assertIn('set use_hook "0"', cfg)
         self.assertIn('set sk_hook_offhand "0"', cfg)
         self.assertIn('bind p "pb_pokeball"', cfg)
+        self.assertIn('bind o "pb_deploy"', cfg)
+        self.assertIn('bind k "pb_deploy_rescue"', cfg)
+        self.assertIn('bind l "pb_rescues"', cfg)
+        self.assertIn('bind n "pb_deploy_companion"', cfg)
+        self.assertIn('bind m "pb_companions"', cfg)
         self.assertIn('bind + "pb_leash_up"', cfg)
         self.assertIn('bind - "pb_leash_down"', cfg)
+        self.assertIn('bind KP_PLUS "sizeup"', cfg)
+        self.assertIn('bind KP_MINUS "sizedown"', cfg)
 
     def test_fun_rescue_skins(self):
         cfg = pocketbot_config({

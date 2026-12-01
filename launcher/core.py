@@ -31,7 +31,7 @@ def release_version() -> str:
     except OSError:
         text = ""
     line = text.strip().splitlines()[0].strip() if text.strip() else ""
-    return line or "0.7.1"
+    return line or "0.7.2"
 
 
 APP_VERSION = release_version()
@@ -993,7 +993,8 @@ def client_config_lines(settings: dict) -> list[str]:
     lines = ['// Player / client settings (not server match rules).',
              'set freelook "1"', 'set lookspring "0"', '+mlook',
              'bind w "+forward"', 'bind a "+moveleft"',
-             'bind s "+back"', 'bind d "+moveright"']
+             'bind s "+back"', 'bind d "+moveright"',
+             'bind KP_PLUS "sizeup"', 'bind KP_MINUS "sizedown"']
 
     def optional_int(key: str, cvar: str, minimum: int, maximum: int, default: str | None = None) -> None:
         raw = str(settings.get(key, '')).strip()

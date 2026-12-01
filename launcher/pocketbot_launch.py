@@ -299,15 +299,16 @@ def pocketbot_config(prefs: dict, bot_num: int) -> str:
         'set pb_loadout 1',
         *lithium_off_lines(),
         'bind p "pb_pokeball"',
+        'bind o "pb_deploy"',
+        'bind k "pb_deploy_rescue"',
+        'bind l "pb_rescues"',
+        'bind n "pb_deploy_companion"',
+        'bind m "pb_companions"',
         'bind + "pb_leash_up"',
         'bind = "pb_leash_up"',
         'bind - "pb_leash_down"',
-        'bind F5 "pb_pokeball"',
-        'bind F6 "pb_deploy"',
-        'bind F7 "pb_leash_down"',
-        'bind F8 "pb_leash_up"',
         'bind F11 "status"',
-        'echo "PocketBot: P stow/deploy | + / - tether | F6 deploy one | F11 status"',
+        'echo "PocketBot: P all | O one | K one rescue | L rescues | N one companion | M companions | + / - tether | keypad + / - HUD"',
     ]
     from core import client_config_lines
     body.extend(client_config_lines(prefs))

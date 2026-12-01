@@ -423,7 +423,7 @@ class PocketBotTab:
         )):
             ttk.Label(grid, text=label, style='PanelMuted.TLabel').grid(row=i, column=0, sticky='w', pady=3)
             ttk.Entry(grid, textvariable=var, width=8).grid(row=i, column=1, sticky='w', padx=8, pady=3)
-        tk.Label(settings, text='F7/F8 adjust leash in-game.',
+        tk.Label(settings, text='+ and - adjust the tether in-game.',
                  bg=PANEL, fg=MUTED, wraplength=200, justify='left').pack(anchor='w', padx=12, pady=(0, 12))
 
         panel = self._attach_selection_panel(

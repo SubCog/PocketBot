@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import queue
+import shutil
 import threading
 import random
 import subprocess
@@ -57,8 +58,17 @@ from bot_presets import (
 from bot_roster import Bot, safe_random_bot, list_installed_skins, write_bot_config
 from bot_selection_panel import BotSelectionPanel
 from challenge_campaign import ChallengeCampaign
+from content_packs import (
+    PACKS, ContentPackError, InstallCancelled, download_file, extract_zip,
+    format_bytes, install_pak, partial_path,
+)
+from kmquake2_setup import (
+    KMQuake2Error, content_length, extract_engine, fetch_latest_build,
+    find_kmquake2, remove_obsolete_pk3,
+)
 from pocketbot_launch import build_spawn_roster
 from pocketbot_tab import PocketBotTab
+from search_field import install_search_styles, search_entry
 
 BG = '#111827'
 PANEL = '#192337'
@@ -127,6 +137,485 @@ def app_data_path() -> Path:
     return (Path(base) if base else Path.home() / '.config') / 'EraserUltraLauncher' / 'library.json'
 
 
+class KMQuake2Dialog:
+    """Prompt for Knightmare's engine and install the latest test build."""
+
+    def __init__(self, app, folder: Path | None):
+        self.app = app
+        self.folder = Path(folder) if folder else None
+        self._cancel = None
+        self._build = None
+        self._bar_mode = ''
+        win = tk.Toplevel(app)
+        self.window = win
+        win.title('KMQuake2 required')
+        win.configure(bg=BG)
+        win.transient(app)
+        win.grab_set()
+        win.resizable(False, False)
+        win.protocol('WM_DELETE_WINDOW', self._close)
+        tk.Label(
+            win, text='KMQuake2 required', bg=BG, fg=INK,
+            font=('Segoe UI Semibold', 14),
+        ).pack(anchor='w', padx=18, pady=(16, 6))
+        tk.Label(
+            win,
+            text=(
+                'PocketBot needs KMQuake2, Knightmare\'s Quake II engine. '
+                'It is not in the game folder yet.\n\n'
+                'Download and install the latest test build from kmq2.toastednet.org. '
+                'The zip includes kmquake2.exe and kmquake2_x64.exe. Files with the same '
+                'name are replaced. Quit Quake II first. Older kmquake2.pk3 and '
+                'kmquake2_extras.pk3 files are removed, which this build\'s notes say to delete.'
+            ),
+            bg=BG, fg=MUTED, justify='left', wraplength=560,
+        ).pack(anchor='w', padx=18, pady=(0, 10))
+        self.folder_var = tk.StringVar(value=str(self.folder) if self.folder else 'No Quake II folder chosen')
+        tk.Label(win, textvariable=self.folder_var, bg=BG, fg=INK, wraplength=560, justify='left').pack(
+            anchor='w', padx=18, pady=(0, 8))
+        ttk.Button(win, text='Choose Quake II folder', command=self._browse).pack(anchor='w', padx=18, pady=(0, 8))
+        self.bar = ttk.Progressbar(win, style='Teal.Horizontal.TProgressbar', length=560, mode='indeterminate')
+        self.bar.pack(padx=18, pady=(4, 4))
+        self.bar.start(12)
+        self._bar_mode = 'indeterminate'
+        self.detail = tk.StringVar(value='Checking kmq2.toastednet.org for the latest build…')
+        tk.Label(win, textvariable=self.detail, bg=BG, fg=INK, justify='left', wraplength=560).pack(
+            anchor='w', padx=18, pady=(0, 8))
+        buttons = ttk.Frame(win)
+        buttons.pack(padx=18, pady=(0, 16))
+        self.install_btn = ttk.Button(
+            buttons, text='Download and install', style='Accent.TButton',
+            command=self._start, state='disabled',
+        )
+        self.install_btn.pack(side='left', padx=(0, 8))
+        ttk.Button(buttons, text='Not now', command=self._close).pack(side='left')
+        win.update_idletasks()
+        win.geometry(f'+{app.winfo_rootx() + 80}+{app.winfo_rooty() + 70}')
+        threading.Thread(target=self._lookup, daemon=True, name='KMQuake2Lookup').start()
+
+    def _lookup(self):
+        try:
+            url, date = fetch_latest_build()
+            size = content_length(url)
+        except (OSError, KMQuake2Error) as exc:
+            self.app.after(0, lambda e=exc: self._lookup_failed(e))
+            return
+        self.app.after(0, lambda u=url, d=date, n=size: self._lookup_ready(u, d, n))
+
+    def _lookup_failed(self, exc: Exception):
+        if not self.window.winfo_exists():
+            return
+        self._stop_bar()
+        self.detail.set(str(exc))
+
+    def _lookup_ready(self, url: str, date: str, size: int):
+        if not self.window.winfo_exists():
+            return
+        self._build = (url, date, size)
+        self._stop_bar()
+        self.detail.set(f'Latest test build is {date} ({format_bytes(size)}).')
+        self._refresh_install_button()
+
+    def _stop_bar(self):
+        if self._bar_mode == 'indeterminate':
+            self.bar.stop()
+            self.bar.configure(mode='determinate', maximum=1, value=0)
+            self._bar_mode = 'determinate'
+
+    def _browse(self):
+        chosen = filedialog.askdirectory(title='Choose the Quake II folder', parent=self.window)
+        if not chosen:
+            return
+        folder = Path(chosen)
+        if not (folder / 'baseq2').is_dir():
+            messagebox.showerror(
+                'KMQuake2',
+                'Choose the Quake II folder that contains baseq2.',
+                parent=self.window,
+            )
+            return
+        found = find_kmquake2(folder)
+        if found is not None:
+            self._use_engine(found)
+            return
+        self.folder = folder
+        self.folder_var.set(str(folder))
+        self._refresh_install_button()
+
+    def _refresh_install_button(self):
+        ready = (
+            self._cancel is None
+            and self._build is not None
+            and self.folder is not None
+            and (self.folder / 'baseq2').is_dir()
+        )
+        self.install_btn.configure(state='normal' if ready else 'disabled')
+
+    def _start(self):
+        if self._cancel is not None or self._build is None or self.folder is None:
+            return
+        url, date, size = self._build
+        cancel = threading.Event()
+        self._cancel = cancel
+        self.install_btn.configure(state='disabled')
+        name = url.rsplit('/', 1)[-1]
+        threading.Thread(
+            target=self._worker,
+            args=(url, date, size, name, cancel),
+            daemon=True,
+            name='KMQuake2Install',
+        ).start()
+
+    def _worker(self, url: str, date: str, size: int, name: str, cancel: threading.Event):
+        last = 0.0
+
+        def progress(phase, done, total):
+            nonlocal last
+            now = time.monotonic()
+            if done not in (0, total) and now - last < 0.25:
+                return
+            last = now
+            self.app.after(0, lambda p=phase, d=done, t=total: self._show_progress(date, p, d, t))
+
+        try:
+            self.app.after(0, lambda: self._show_connecting(date))
+            partial = partial_path(self.folder, name)
+            download_file(url, partial, expected_size=size, cancel=cancel, progress=lambda done, total: progress('download', done, total))
+            engine = extract_engine(
+                partial, self.folder, cancel=cancel,
+                progress=lambda done, total: progress('install', done, total),
+            )
+            partial.unlink(missing_ok=True)
+            removed = remove_obsolete_pk3(self.folder)
+        except InstallCancelled:
+            self.app.after(0, self._cancelled)
+            return
+        except (OSError, KMQuake2Error) as exc:
+            self.app.after(0, lambda e=exc: self._failed(e))
+            return
+        self.app.after(0, lambda found=engine, gone=removed: self._use_engine(found, gone))
+
+    def _show_connecting(self, date: str):
+        if not self.window.winfo_exists():
+            return
+        if self._bar_mode != 'indeterminate':
+            self.bar.configure(mode='indeterminate', maximum=100)
+            self.bar.start(12)
+            self._bar_mode = 'indeterminate'
+        self.detail.set(f'Connecting to download the {date} build…')
+
+    def _show_progress(self, date: str, phase: str, done: int, total: int):
+        if not self.window.winfo_exists():
+            return
+        if self._bar_mode != 'determinate':
+            self.bar.stop()
+            self.bar.configure(mode='determinate')
+            self._bar_mode = 'determinate'
+        self.bar.configure(maximum=max(total, 1), value=min(done, total))
+        if phase == 'download':
+            self.detail.set(f'Downloading the {date} build, {done // (1024 * 1024)} of {max(total, 1) // (1024 * 1024)} MB.')
+        else:
+            self.detail.set(f'Installing KMQuake2, {done:,} of {total:,} files.')
+
+    def _use_engine(self, engine: Path, removed: list[str] | None = None):
+        self._cancel = None
+        self.app.vars['exe'].set(str(engine))
+        self.app.vars['mod'].set('pocketbot')
+        if hasattr(self.app, 'pocketbot_tab'):
+            self.app.pocketbot_tab.mod_var.set('pocketbot')
+        self.app.save_settings()
+        note = f'KMQuake2 is ready: {engine.name}.'
+        if removed:
+            note += ' Removed ' + ' and '.join(removed) + '.'
+        self.app.status(note)
+        self._close()
+
+    def _cancelled(self):
+        self._cancel = None
+        if self.window.winfo_exists():
+            self._stop_bar()
+            self.detail.set('Download cancelled. Start again to resume it.')
+            self._refresh_install_button()
+
+    def _failed(self, exc: Exception):
+        self._cancel = None
+        if self.window.winfo_exists():
+            self._stop_bar()
+            self.detail.set('The install stopped.')
+            self._refresh_install_button()
+            messagebox.showerror('KMQuake2', str(exc), parent=self.window)
+
+    def _close(self):
+        if self._cancel is not None:
+            self._cancel.set()
+            self.detail.set('Cancelling…')
+            self._cancel = None
+        if self.window.winfo_exists():
+            self.window.destroy()
+
+
+class ContentPackDialog:
+    """Modal downloader for the Tastyspleen content packs."""
+
+    def __init__(self, app, quake_root: Path):
+        self.app = app
+        self.quake_root = Path(quake_root)
+        self._cancel = None
+        self._close_when_done = False
+        self._bar_mode = ''
+        self.checks = {}
+        win = tk.Toplevel(app)
+        self.window = win
+        win.title('Tastyspleen downloads')
+        win.configure(bg=BG)
+        win.transient(app)
+        win.grab_set()
+        win.resizable(False, False)
+        win.protocol('WM_DELETE_WINDOW', self._on_close)
+        tk.Label(
+            win, text='Tastyspleen downloads', bg=BG, fg=INK,
+            font=('Segoe UI Semibold', 14),
+        ).pack(anchor='w', padx=18, pady=(16, 6))
+        tk.Label(
+            win,
+            text=(
+                'These files come from tastyspleen.net/quake/downloads. '
+                'A file already on disk with the same name is replaced. Quit Quake II first.'
+            ),
+            bg=BG, fg=MUTED, justify='left', wraplength=620,
+        ).pack(anchor='w', padx=18, pady=(0, 10))
+        for pack in PACKS:
+            row = tk.Frame(win, bg=BG)
+            row.pack(fill='x', padx=18, pady=(0, 6))
+            var = tk.IntVar(value=0)
+            self.checks[pack.key] = var
+            ttk.Checkbutton(row, text=pack.title, variable=var).pack(side='left')
+            tk.Label(row, text=format_bytes(pack.size), bg=BG, fg=MUTED).pack(side='right')
+            tk.Label(
+                win, text=pack.detail, bg=BG, fg=MUTED, justify='left', wraplength=620,
+            ).pack(anchor='w', padx=36, pady=(0, 4))
+        self.dest = tk.StringVar(value='quake')
+        ttk.Radiobutton(
+            win, text='Quake II folders', variable=self.dest, value='quake',
+        ).pack(anchor='w', padx=18, pady=(8, 0))
+        tk.Label(
+            win,
+            text='Writes baseq2 and the other mod folders included in each archive (xatrix, rogue, chaos, and the rest).',
+            bg=BG, fg=MUTED, justify='left', wraplength=620,
+        ).pack(anchor='w', padx=40, pady=(0, 4))
+        ttk.Radiobutton(
+            win, text='PocketBot folder only', variable=self.dest, value='pocketbot',
+        ).pack(anchor='w', padx=18, pady=(2, 0))
+        tk.Label(
+            win,
+            text='Installs the baseq2 portion into the pocketbot folder and skips the other mods, so the rest of the Quake II install stays as it is.',
+            bg=BG, fg=MUTED, justify='left', wraplength=620,
+        ).pack(anchor='w', padx=40, pady=(0, 8))
+        self.bar = ttk.Progressbar(win, style='Teal.Horizontal.TProgressbar', length=620, mode='determinate')
+        self.bar.pack(padx=18, pady=(4, 4))
+        self.detail = tk.StringVar(value='Choose one or more packs.')
+        tk.Label(win, textvariable=self.detail, bg=BG, fg=INK, justify='left', wraplength=620).pack(
+            anchor='w', padx=18, pady=(0, 8))
+        buttons = ttk.Frame(win)
+        buttons.pack(padx=18, pady=(0, 16))
+        self.install_btn = ttk.Button(buttons, text='Install', style='Accent.TButton', command=self._start)
+        self.install_btn.pack(side='left', padx=(0, 8))
+        self.close_btn = ttk.Button(buttons, text='Close', command=self._on_close)
+        self.close_btn.pack(side='left')
+        win.update_idletasks()
+        win.geometry(f'+{app.winfo_rootx() + 60}+{app.winfo_rooty() + 40}')
+
+    def _selected(self):
+        return [pack for pack in PACKS if self.checks[pack.key].get()]
+
+    def _set_busy(self, busy: bool):
+        state = 'disabled' if busy else 'normal'
+        self._set_choice_state(state)
+        self.close_btn.configure(state='normal', text='Cancel' if busy else 'Close')
+        self.install_btn.configure(state='disabled' if busy else 'normal')
+
+    def _set_choice_state(self, state: str):
+        def walk(widget):
+            for child in widget.winfo_children():
+                if child.winfo_class() in ('TCheckbutton', 'TRadiobutton'):
+                    child.configure(state=state)
+                walk(child)
+        walk(self.window)
+
+    def _start(self):
+        if self._cancel is not None:
+            return
+        selected = self._selected()
+        if not selected:
+            self.detail.set('Choose one or more packs.')
+            return
+        pocketbot_only = self.dest.get() == 'pocketbot'
+        if pocketbot_only and not (self.quake_root / 'pocketbot').is_dir():
+            messagebox.showerror(
+                'Tastyspleen downloads',
+                'The pocketbot folder must sit beside the Quake II executable.',
+                parent=self.window,
+            )
+            return
+        if not pocketbot_only and not (self.quake_root / 'baseq2').is_dir():
+            messagebox.showerror(
+                'Tastyspleen downloads',
+                'The baseq2 folder must sit beside the Quake II executable.',
+                parent=self.window,
+            )
+            return
+        remaining = []
+        installed_bytes = 0
+        for pack in selected:
+            partial = partial_path(self.quake_root, pack.filename)
+            already = partial.stat().st_size if partial.is_file() else 0
+            remaining.append(max(0, pack.size - min(already, pack.size)))
+            installed_bytes += pack.size
+        needed = installed_bytes + (max(remaining) if remaining else 0)
+        try:
+            free = shutil.disk_usage(self.quake_root).free
+        except OSError as exc:
+            messagebox.showerror('Tastyspleen downloads', str(exc), parent=self.window)
+            return
+        if free < needed:
+            messagebox.showerror(
+                'Tastyspleen downloads',
+                'The selected packs need about '
+                f'{needed / (1024 ** 3):.1f} GB free. {free / (1024 ** 3):.1f} GB is free.',
+                parent=self.window,
+            )
+            return
+        cancel = threading.Event()
+        self._cancel = cancel
+        self._set_busy(True)
+        self.detail.set('Starting the download…')
+        threading.Thread(
+            target=self._worker,
+            args=(selected, pocketbot_only, cancel),
+            daemon=True,
+            name='TastyspleenDownloads',
+        ).start()
+
+    def _worker(self, selected, pocketbot_only: bool, cancel: threading.Event):
+        last = 0.0
+        installed = []
+
+        def progress(title, phase, done, total, index, count):
+            nonlocal last
+            now = time.monotonic()
+            if done not in (0, total) and now - last < 0.25:
+                return
+            last = now
+            self.app.after(0, lambda: self._show_progress(title, phase, done, total, index, count))
+
+        try:
+            total_packs = len(selected)
+            for index, pack in enumerate(selected, start=1):
+                partial = partial_path(self.quake_root, pack.filename)
+                self.app.after(0, lambda title=pack.title, index=index: self._show_connecting(title, index, total_packs))
+                download_file(
+                    pack.url, partial, expected_size=pack.size, cancel=cancel,
+                    progress=lambda done, total, title=pack.title, index=index: progress(
+                        title, 'download', done, total, index, total_packs),
+                )
+                if pack.kind == 'pak':
+                    progress(pack.title, 'install', 1, 1, index, total_packs)
+                    install_pak(partial, self.quake_root, pocketbot_only=pocketbot_only)
+                    installed.append((pack, 1))
+                else:
+                    count = extract_zip(
+                        partial, self.quake_root, folder=pack.folder,
+                        pocketbot_only=pocketbot_only, cancel=cancel,
+                        progress=lambda done, total, title=pack.title, index=index: progress(
+                            title, 'install', done, total, index, total_packs),
+                    )
+                    partial.unlink(missing_ok=True)
+                    installed.append((pack, count))
+        except InstallCancelled:
+            self.app.after(0, self._cancelled)
+            return
+        except (OSError, ContentPackError) as exc:
+            self.app.after(0, lambda e=exc: self._failed(e))
+            return
+        self.app.after(0, lambda rows=installed: self._finished(rows))
+
+    def _show_connecting(self, title: str, index: int, count: int):
+        if not self.window.winfo_exists():
+            return
+        if self._bar_mode != 'indeterminate':
+            self.bar.configure(mode='indeterminate', maximum=100)
+            self.bar.start(12)
+            self._bar_mode = 'indeterminate'
+        self.detail.set(f'{index} of {count}: {title}. Connecting…')
+
+    def _show_progress(self, title: str, phase: str, done: int, total: int, index: int, count: int):
+        if not self.window.winfo_exists():
+            return
+        if self._bar_mode != 'determinate':
+            self.bar.stop()
+            self.bar.configure(mode='determinate')
+            self._bar_mode = 'determinate'
+        self.bar.configure(maximum=max(total, 1), value=min(done, total))
+        which = f'{index} of {count}: {title}'
+        if phase == 'download':
+            self.detail.set(f'{which}. Downloading {done // (1024 * 1024)} of {max(total, 1) // (1024 * 1024)} MB.')
+        else:
+            self.detail.set(f'{which}. Installing {done:,} of {total:,} files.')
+
+    def _refresh_library(self, keys: set[str]):
+        exe = Path(self.app.vars['exe'].get().strip())
+        mod = self.app.vars['mod'].get().strip() or 'pocketbot'
+        if not exe.is_file():
+            return
+        if 'players' in keys:
+            self.app._refresh_installed_bots(exe.parent, mod)
+            if hasattr(self.app, 'pocketbot_tab'):
+                self.app.pocketbot_tab.scan_skins()
+        if 'maps' in keys and (exe.parent / mod).is_dir():
+            self.app.scan()
+
+    def _end_run(self):
+        self._cancel = None
+        if self._close_when_done:
+            self.window.destroy()
+            return
+        if self.window.winfo_exists():
+            self._set_busy(False)
+
+    def _finished(self, rows):
+        if not self.window.winfo_exists():
+            return
+        self.bar.configure(mode='determinate', maximum=1, value=1)
+        names = ', '.join(pack.title for pack, _count in rows)
+        files = sum(count for _pack, count in rows)
+        self.detail.set(f'Installed {files:,} files from {names}.')
+        self._refresh_library({pack.key for pack, _count in rows})
+        where = 'the pocketbot folder' if self.dest.get() == 'pocketbot' else 'the Quake II folders'
+        self.app.status(f'Installed {names} into {where}.')
+        self._end_run()
+
+    def _cancelled(self):
+        if self.window.winfo_exists():
+            self.detail.set('Download cancelled. Start again to resume it.')
+            self.app.status('Tastyspleen download cancelled. Start again to resume it.')
+        self._end_run()
+
+    def _failed(self, exc: Exception):
+        if self.window.winfo_exists():
+            self.detail.set('The install stopped.')
+            self.app.status('Tastyspleen download stopped.')
+            messagebox.showerror('Tastyspleen downloads', str(exc), parent=self.window)
+        self._end_run()
+
+    def _on_close(self):
+        if self._cancel is not None:
+            self._cancel.set()
+            self._close_when_done = True
+            self.detail.set('Cancelling…')
+            return
+        self.window.destroy()
+
+
 class Launcher(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -155,6 +644,7 @@ class Launcher(tk.Tk):
         self._mode = 'eraser'
         self._gear_open = {'eraser': False, 'pocketbot': False, 'challenge': False}
         self._mode_prompted = set()
+        self._download_dialog = None
         self.author_lookup_queue = queue.SimpleQueue()
         self.cvar_name_labels = []
         self._style()
@@ -191,10 +681,18 @@ class Launcher(tk.Tk):
         st.map('NavSelected.TButton', background=[('active', PANEL2)], foreground=[('active', TEAL)])
         st.configure('TEntry', fieldbackground=PANEL2, foreground=INK, insertcolor=INK, padding=6)
         st.configure('AuthorHint.TEntry', fieldbackground=PANEL2, foreground=MUTED, insertcolor=INK, padding=6)
+        install_search_styles(st)
         st.configure('TSpinbox', fieldbackground=PANEL2, foreground=INK, arrowsize=14)
         st.configure('TCombobox', fieldbackground=PANEL2, background=PANEL2, foreground=INK, arrowcolor=INK, selectforeground=INK, selectbackground=PANEL2, padding=5)
         st.map('TCombobox', fieldbackground=[('readonly', PANEL2)], foreground=[('readonly', INK)])
         st.configure('TCheckbutton', background=BG, foreground=INK)
+        st.configure('TRadiobutton', background=BG, foreground=INK)
+        st.map('TRadiobutton', background=[('active', BG)])
+        st.configure(
+            'Teal.Horizontal.TProgressbar',
+            troughcolor=PANEL2, background=TEAL, bordercolor=PANEL2,
+            lightcolor=TEAL, darkcolor=TEAL,
+        )
         st.configure('Panel.TCheckbutton', background=PANEL, foreground=INK)
         st.configure('Panel.TRadiobutton', background=PANEL, foreground=INK)
         # Match the individual weapon rows to zebra-striping while keeping native input states.
@@ -325,6 +823,7 @@ class Launcher(tk.Tk):
                  'Match mode keeps pocketbots off, so campaign rescue and the leash stay off.',
             bg=PANEL, fg=MUTED, wraplength=1100, justify='left',
         ).pack(anchor='w', padx=12, pady=(0, 8))
+        self._pack_player_models_row(gear)
 
         self.eraser_tabs = ttk.Notebook(frame)
         self.eraser_tabs.pack(fill='both', expand=True)
@@ -371,6 +870,7 @@ class Launcher(tk.Tk):
         ttk.Entry(row, textvariable=self.vars['exe'], width=42).pack(side='left', padx=(8, 6), fill='x', expand=True)
         ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(0, 14))
         ttk.Label(row, text='MOD  pocketbot', style='PanelMuted.TLabel').pack(side='left')
+        self._pack_player_models_row(gear)
 
         pb_tabs = ttk.Notebook(frame)
         pb_tabs.pack(fill='both', expand=True)
@@ -402,6 +902,7 @@ class Launcher(tk.Tk):
         ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left')
         tk.Label(gear, text='Challenges use Arena or Campaign Coop settings depending on tile kind.',
                  bg=PANEL, fg=MUTED, wraplength=700, justify='left').pack(anchor='w', padx=12, pady=(0, 10))
+        self._pack_player_models_row(gear)
 
         ch_tabs = ttk.Notebook(frame)
         ch_tabs.pack(fill='both', expand=True)
@@ -548,7 +1049,7 @@ class Launcher(tk.Tk):
         finder.pack(fill='x', padx=12, pady=(0, 9))
         self.search_var = tk.StringVar()
         self.search_var.trace_add('write', lambda *_: self.refresh_maps())
-        ttk.Entry(finder, textvariable=self.search_var).pack(side='left', fill='x', expand=True)
+        search_entry(finder, textvariable=self.search_var).pack(side='left', fill='x', expand=True)
         self.filter_var = tk.StringVar(value='All maps')
         filt = ttk.Combobox(finder, state='readonly', textvariable=self.filter_var, width=15,
                             values=['All maps','Compatible with game type','Unplayed','Favorites','Has route file','Routes elsewhere','No route file'])
@@ -852,6 +1353,7 @@ class Launcher(tk.Tk):
     def _deferred_startup(self):
         """Run after the first paint so open feels responsive."""
         self._sync_gear_summaries()
+        self._offer_kmquake2()
         if self.vars['exe'].get():
             if hasattr(self, 'pocketbot_tab'):
                 self.pocketbot_tab.ensure_ready()
@@ -861,6 +1363,26 @@ class Launcher(tk.Tk):
             self._refresh_match_panel()
         # Auto-open setup if the active mode is incomplete.
         self._ensure_mode_ready(self._mode)
+
+    def _offer_kmquake2(self):
+        """Ask for a download when the game folder has no KMQuake2 engine."""
+        raw = self.vars['exe'].get().strip()
+        current = Path(raw) if raw else None
+        if current is not None and current.is_file() and current.name.casefold() in ('kmquake2.exe', 'kmquake2_x64.exe'):
+            return
+        folder = current.parent if current is not None and current.parent.is_dir() else None
+        found = find_kmquake2(folder) if folder is not None else None
+        if found is not None:
+            self.vars['exe'].set(str(found))
+            self.vars['mod'].set('pocketbot')
+            if hasattr(self, 'pocketbot_tab'):
+                self.pocketbot_tab.mod_var.set('pocketbot')
+            self.save_settings()
+            self.status(f'KMQuake2 is installed. Using {found.name}.')
+            self._sync_gear_summaries()
+            return
+        dialog = KMQuake2Dialog(self, folder)
+        self.wait_window(dialog.window)
 
     def _refresh_installed_bots(self, root, mod):
         try:
@@ -1880,6 +2402,27 @@ class Launcher(tk.Tk):
             self._sync_gear_summaries()
             self.scan()
 
+    def _pack_player_models_row(self, gear):
+        row = ttk.Frame(gear, style='Panel.TFrame')
+        row.pack(fill='x', padx=12, pady=(0, 10))
+        ttk.Button(row, text='Tastyspleen downloads…', command=self._open_downloads).pack(side='left')
+        ttk.Label(
+            row,
+            text='Maps, models, sounds, textures, and environments from tastyspleen.net.',
+            style='PanelMuted.TLabel',
+        ).pack(side='left', padx=(10, 0))
+
+    def _open_downloads(self):
+        exe = Path(self.vars['exe'].get().strip())
+        if not exe.is_file():
+            messagebox.showinfo('Tastyspleen downloads', 'Set the game executable under Setup first.')
+            return
+        dialog = self._download_dialog
+        if dialog is not None and dialog.window.winfo_exists():
+            dialog.window.lift()
+            return
+        self._download_dialog = ContentPackDialog(self, exe.parent)
+
     def _load_settings(self):
         user = self.lib.state.get('settings', {})
         for key, var in self.vars.items():
@@ -2090,7 +2633,7 @@ class Launcher(tk.Tk):
         self._author_popup = popup
         inner = tk.Frame(popup, bg=PANEL)
         inner.pack(fill='both', expand=True, padx=1, pady=1)
-        search = ttk.Entry(inner, style='AuthorHint.TEntry')
+        search = search_entry(inner, style='SearchHint.TEntry')
         search.pack(fill='x', padx=6, pady=(6, 4))
         search.insert(0, 'Search authors')
         self._author_search = search
@@ -2168,7 +2711,7 @@ class Launcher(tk.Tk):
         if len(event.char) != 1 or not event.char.isprintable():
             return
         search.delete(0, 'end')
-        search.configure(style='TEntry')
+        search.configure(style='Search.TEntry')
         self._author_search_hint = False
 
     def _author_search_changed(self, event):
@@ -2181,7 +2724,7 @@ class Launcher(tk.Tk):
         if search is not None and not self._author_search_hint and not search.get():
             self._author_search_hint = True
             search.insert(0, 'Search authors')
-            search.configure(style='AuthorHint.TEntry')
+            search.configure(style='SearchHint.TEntry')
         self._fill_author_menu()
 
     def _author_move(self, delta: int):

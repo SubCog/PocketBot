@@ -10,6 +10,7 @@ import queue
 import time
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
+from search_field import search_entry
 from pathlib import Path
 from tkinter.scrolledtext import ScrolledText
 
@@ -886,7 +887,7 @@ class ChallengeCampaign:
         filters=ttk.Frame(panel);filters.pack(fill='x',pady=(10,8))
         query=tk.StringVar()
         ttk.Label(filters,text='Search').pack(side='left',padx=(0,7))
-        entry=ttk.Entry(filters,textvariable=query)
+        entry=search_entry(filters,textvariable=query)
         entry.pack(side='left',fill='x',expand=True)
         family=tk.StringVar(value='All families')
         families=sorted({map_family(r.name,r.family_override) for r in self.app.records})

@@ -4,7 +4,7 @@ PocketBot is a Quake II bot mod and a launcher for it. The mod is a continuation
 
 Download the playable Windows build from the [latest release](https://github.com/SubCog/PocketBot/releases/latest). The launcher title shows the number in `VERSION`. That number is the GitHub release tag.
 
-Each release includes `PocketBot_Launcher.exe`, the 32-bit and 64-bit PocketBot game DLLs, Eraser's `chat.txt`, and route files. It does not include Quake II's commercial game files. You need your own Quake II installation, and KMQuake2 from Knightmare. Use `kmquake2.exe` with `kmq2gamex86.dll`, or `kmquake2_x64.exe` with `kmq2gamex64.dll`.
+Each release includes `PocketBot_Launcher.exe`, the 32-bit and 64-bit PocketBot game DLLs, Eraser's `chat.txt`, route files, and extra player models under `baseq2/players`. It does not include Quake II's commercial game files. You need your own Quake II installation, and KMQuake2 from Knightmare. Use `kmquake2.exe` with `kmq2gamex86.dll`, or `kmquake2_x64.exe` with `kmq2gamex64.dll`.
 
 ## Lineage
 
@@ -28,9 +28,9 @@ Ryan Feltrin required this notice in any modified Eraser:
 ## Get running
 
 1. Install Quake II. PocketBot does not ship `pak0.pak` or any other retail game data.
-2. Download KMQuake2 (`kmquake2.exe`) from [Knightmare's site](https://www.markshan.com/knightmare/).
-3. Download the [latest PocketBot release](https://github.com/SubCog/PocketBot/releases/latest). Copy its `pocketbot` folder next to `kmquake2.exe`. That folder holds the game DLL, `chat.txt`, and the route files.
-4. Start `PocketBot_Launcher.exe` from the release. In Setup, choose `kmquake2.exe` and the `pocketbot` folder beside it.
+2. Download KMQuake2 (`kmquake2.exe` or `kmquake2_x64.exe`) from [Knightmare's site](https://www.markshan.com/knightmare/). If the launcher opens and the game folder has neither engine, it offers the latest test build from [kmq2.toastednet.org](http://kmq2.toastednet.org/download_testbuilds.htm).
+3. Download the [latest PocketBot release](https://github.com/SubCog/PocketBot/releases/latest). Copy its `pocketbot` folder next to `kmquake2.exe`. That folder holds the game DLL, `chat.txt`, and the route files. Copy each folder inside the release's `baseq2/players` into your Quake II `baseq2/players` directory, and leave the stock `male`, `female`, and `cyborg` folders in place. Those extras are Amber and Faerie by Brian Collins, and Beelzabub by Citrus Frog. Each folder includes its original readme.
+4. Start `PocketBot_Launcher.exe` from the release. In Setup, choose `kmquake2.exe` and the `pocketbot` folder beside it. Setup → Tastyspleen downloads can fetch maps, player models, sounds, environments, textures, and the Q2Max high-res texture pak from tastyspleen.net. Install them into the Quake II folders, or put the baseq2 portion into the pocketbot folder only.
 
 Maps, bot pools, ratings, and challenge progress are stored in `%APPDATA%\EraserUltraLauncher\`. Replacing this folder does not reset them. The launcher writes its own config into the mod folder when you launch. It does not replace Quake II's `config.cfg` or `autoexec.cfg`.
 
@@ -40,7 +40,7 @@ The left side has three modes.
 
 **Arena** is deathmatch and CTF. The map library scans the game install, shows route coverage, and can fill the bot count from the map. Families group filename packs such as stock Quake II, Maric, and Le Ray. Authors can be searched and starred. Older copies of the same map can be hidden. Level rating is 5 Excellent down through 1 Bad.
 
-**Campaign Coop** is PocketBot cooperative play: squad companions, rescued prisoners, enemy bots, loadouts, and a leash. `pocketbots` is on for this mode.
+**Campaign Coop** is PocketBot cooperative play: squad companions, rescued prisoners, enemy bots, loadouts, and a leash. `pocketbots` is on for this mode. `P` stows or deploys everyone. `O` deploys one. `K` deploys one rescue and `L` stows or deploys rescues. `N` deploys one companion and `M` stows or deploys companions. `+` and `-` change the tether. Keypad `+` and `-` scale the HUD.
 
 **Challenges** are single missions. A tile can be deathmatch, PocketBot coop, or an objectives mission. Stars and best times are kept per difficulty.
 

@@ -1,0 +1,233 @@
+"""Download Tastyspleen content packs into a Quake II install.
+
+Archives are the files listed at https://tastyspleen.net/quake/downloads/.
+Zip members are accepted only as <mod>/<folder>/... for that pack's folder
+(env, maps, players, sound, or textures). The high-res file is one pak.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import threading
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+DOWNLOAD_ROOT = 'https://tastyspleen.net/quake/downloads/'
+PARTIAL_DIR = '_pocketbot_downloads'
+_MOD_NAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}\Z')
+
+
+class ContentPackError(Exception):
+    """A pack could not be downloaded or installed."""
+
+
+class InstallCancelled(Exception):
+    """The user stopped the download or the install."""
+
+
+@dataclass(frozen=True)
+class ContentPack:
+    key: str
+    title: str
+    filename: str
+    size: int
+    kind: str
+    folder: str
+    detail: str
+
+    @property
+    def url(self) -> str:
+        return DOWNLOAD_ROOT + self.filename
+
+
+# Sizes are the Content-Length of these exact files. A different length is refused.
+PACKS: tuple[ContentPack, ...] = (
+    ContentPack(
+        'env', 'Environments', 'all-env.zip', 215_815_335, 'zip', 'env',
+        'About 4,400 files. Sky and environment images for baseq2, chaos, jump, xatrix, and other mods.',
+    ),
+    ContentPack(
+        'maps', 'Maps', 'all-maps.zip', 1_721_065_482, 'zip', 'maps',
+        'About 4,400 files. Most are baseq2 maps. The rest are xatrix, rails, and arena.',
+    ),
+    ContentPack(
+        'players', 'Player models', 'all-players.zip', 810_106_543, 'zip', 'players',
+        'About 500 models (506), all under baseq2/players. Same-named skins are replaced, including male and female.',
+    ),
+    ContentPack(
+        'sound', 'Sounds', 'all-sound.zip', 764_679_281, 'zip', 'sound',
+        'About 3,800 files for baseq2 and several other mods.',
+    ),
+    ContentPack(
+        'textures', 'Textures', 'all-textures.zip', 425_705_755, 'zip', 'textures',
+        'About 43,000 files for baseq2 and several other mods.',
+    ),
+    ContentPack(
+        'hires', 'Q2Max high-res textures', 'q2max_hires_textures.pak', 38_894_799, 'pak', '',
+        'One 37 MB pak. Quake II loads it from baseq2, or from the pocketbot folder if you choose that.',
+    ),
+)
+PACK_BY_KEY = {pack.key: pack for pack in PACKS}
+
+
+def format_bytes(size: int) -> str:
+    if size >= 1024 ** 3:
+        return f'{size / 1024 ** 3:.1f} GB'
+    return f'{size / 1024 ** 2:.0f} MB'
+
+
+def partial_path(quake_root: Path, filename: str) -> Path:
+    return Path(quake_root) / PARTIAL_DIR / (filename + '.part')
+
+
+def bytes_required(expected_size: int, already_downloaded: int) -> int:
+    """Free space for the rest of the download plus the installed copy."""
+    remaining = max(0, int(expected_size) - max(0, int(already_downloaded)))
+    return remaining + int(expected_size)
+
+
+def safe_member(name: str, folder: str) -> tuple[str, Path] | None:
+    """(mod folder, path under that folder) or None when the name is not safe."""
+    raw = (name or '').replace('\\', '/')
+    if '\x00' in raw or raw.startswith('/') or (len(raw) >= 2 and raw[1] == ':'):
+        return None
+    parts = [part for part in raw.split('/') if part not in ('', '.')]
+    if len(parts) < 3 or any(part == '..' for part in parts):
+        return None
+    mod, kind, *rest = parts
+    if not _MOD_NAME.fullmatch(mod) or kind.casefold() != folder.casefold() or not rest:
+        return None
+    return mod, Path(kind, *rest)
+
+
+def placed_path(quake_root: Path, mod: str, relative: Path, pocketbot_only: bool) -> Path | None:
+    """Where one archive member is written. Other mods are skipped for a pocketbot install."""
+    if pocketbot_only:
+        if mod.casefold() != 'baseq2':
+            return None
+        return Path(quake_root) / 'pocketbot' / relative
+    return Path(quake_root) / mod / relative
+
+
+def _status(response) -> int:
+    status = getattr(response, 'status', None)
+    if status is None and hasattr(response, 'getcode'):
+        status = response.getcode()
+    return int(status or 0)
+
+
+def download_file(
+    url: str,
+    dest: Path,
+    *,
+    expected_size: int,
+    cancel: threading.Event,
+    progress,
+    opener=None,
+) -> None:
+    """Download url to dest. An existing partial file resumes with a range request."""
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    have = dest.stat().st_size if dest.is_file() else 0
+    if have > expected_size:
+        dest.unlink()
+        have = 0
+    if have == expected_size:
+        progress(have, expected_size)
+        return
+    headers = {'User-Agent': 'PocketBotLauncher/0.7 (tastyspleen downloads)'}
+    if have:
+        headers['Range'] = f'bytes={have}-'
+    request = Request(url, headers=headers)
+    open_url = opener or urlopen
+    with open_url(request, timeout=60) as response:
+        status = _status(response)
+        if have and status != 206:
+            have = 0
+        if not have and status not in (200, 206):
+            raise ContentPackError(f'Tastyspleen returned HTTP {status}.')
+        if not have and dest.exists():
+            dest.unlink()
+        written = have
+        progress(written, expected_size)
+        with dest.open('ab' if have else 'wb') as out:
+            while True:
+                if cancel.is_set():
+                    raise InstallCancelled()
+                chunk = response.read(256 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                written += len(chunk)
+                progress(written, expected_size)
+    final = dest.stat().st_size if dest.is_file() else 0
+    if final != expected_size:
+        raise ContentPackError(
+            f'The download is {final} bytes. PocketBot expected {expected_size} and did not install it.'
+        )
+
+
+def _is_symlink(info: zipfile.ZipInfo) -> bool:
+    return (info.external_attr >> 16) & 0o170000 == 0o120000
+
+
+def extract_zip(
+    zip_path: Path,
+    quake_root: Path,
+    *,
+    folder: str,
+    pocketbot_only: bool,
+    cancel: threading.Event,
+    progress,
+) -> int:
+    """Install safe members. A pocketbot install keeps only the baseq2 tree."""
+    quake_root = Path(quake_root).resolve()
+    installed = 0
+    try:
+        archive = zipfile.ZipFile(zip_path)
+    except zipfile.BadZipFile as exc:
+        raise ContentPackError('The download is not a zip archive.') from exc
+    with archive:
+        members = archive.infolist()
+        total = len(members) or 1
+        for index, info in enumerate(members, start=1):
+            if cancel.is_set():
+                raise InstallCancelled()
+            parsed = None if info.is_dir() or _is_symlink(info) else safe_member(info.filename, folder)
+            target = None
+            if parsed is not None:
+                mod, relative = parsed
+                candidate = placed_path(quake_root, mod, relative, pocketbot_only)
+                if candidate is not None:
+                    anchor_name = 'pocketbot' if pocketbot_only else mod
+                    anchor = (quake_root / anchor_name).resolve()
+                    target = candidate.resolve()
+                    if anchor != target and anchor not in target.parents:
+                        target = None
+            if target is not None:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(info, 'r') as src, target.open('wb') as out:
+                    shutil.copyfileobj(src, out, length=256 * 1024)
+                installed += 1
+            if index == total or index % 40 == 0:
+                progress(index, total)
+    if installed == 0:
+        raise ContentPackError(f'The archive has no {folder} files to install.')
+    return installed
+
+
+def install_pak(pak_path: Path, quake_root: Path, *, pocketbot_only: bool) -> Path:
+    """Move a verified pak into baseq2 or pocketbot."""
+    pak_path = Path(pak_path)
+    with pak_path.open('rb') as handle:
+        magic = handle.read(4)
+    if magic != b'PACK':
+        raise ContentPackError('The download is not a Quake II pak file.')
+    folder = Path(quake_root) / ('pocketbot' if pocketbot_only else 'baseq2')
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / 'q2max_hires_textures.pak'
+    os.replace(pak_path, dest)
+    return dest

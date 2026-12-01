@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import tkinter as tk
 from tkinter import ttk
+
+from search_field import search_entry
 from typing import Callable
 
 PANEL = '#192337'
@@ -58,7 +60,7 @@ class CheckListPanel(ttk.Frame):
             tk.Label(filter_row, text='Filter', bg=PANEL, fg=MUTED).pack(side='left', padx=(0, 6))
             self._filter_var = tk.StringVar()
             self._filter_var.trace_add('write', lambda *_: self._on_filter_changed())
-            self._filter_entry = ttk.Entry(filter_row, textvariable=self._filter_var)
+            self._filter_entry = search_entry(filter_row, textvariable=self._filter_var)
             self._filter_entry.pack(side='left', fill='x', expand=True)
             ttk.Button(filter_row, text='Clear', width=6,
                        command=self._clear_filter).pack(side='left', padx=(6, 0))
