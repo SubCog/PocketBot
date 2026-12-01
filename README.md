@@ -2,9 +2,9 @@
 
 PocketBot is a Quake II bot mod and a launcher for it. The mod is a continuation of Eraser. The launcher runs deathmatch, cooperative campaign play, and challenges on KMQuake2.
 
-Download the playable Windows build from the [latest release](https://github.com/SubCog/PocketBot/releases/latest).
+Download the playable Windows build from the [latest release](https://github.com/SubCog/PocketBot/releases/latest). The launcher title shows the number in `VERSION`. That number is the GitHub release tag.
 
-Each release includes the launcher, the PocketBot game DLL, Eraser's `chat.txt`, and route files. It does not include Quake II's commercial game files. You need your own Quake II installation, and KMQuake2 from Knightmare.
+Each release includes `PocketBot_Launcher.exe`, the 32-bit and 64-bit PocketBot game DLLs, Eraser's `chat.txt`, and route files. It does not include Quake II's commercial game files. You need your own Quake II installation, and KMQuake2 from Knightmare. Use `kmquake2.exe` with `kmq2gamex86.dll`, or `kmquake2_x64.exe` with `kmq2gamex64.dll`.
 
 ## Lineage
 
@@ -30,7 +30,7 @@ Ryan Feltrin required this notice in any modified Eraser:
 1. Install Quake II. PocketBot does not ship `pak0.pak` or any other retail game data.
 2. Download KMQuake2 (`kmquake2.exe`) from [Knightmare's site](https://www.markshan.com/knightmare/).
 3. Download the [latest PocketBot release](https://github.com/SubCog/PocketBot/releases/latest). Copy its `pocketbot` folder next to `kmquake2.exe`. That folder holds the game DLL, `chat.txt`, and the route files.
-4. Start the PocketBot launcher from the release. In Setup, choose `kmquake2.exe` and the `pocketbot` folder beside it.
+4. Start `PocketBot_Launcher.exe` from the release. In Setup, choose `kmquake2.exe` and the `pocketbot` folder beside it.
 
 Maps, bot pools, ratings, and challenge progress are stored in `%APPDATA%\EraserUltraLauncher\`. Replacing this folder does not reset them. The launcher writes its own config into the mod folder when you launch. It does not replace Quake II's `config.cfg` or `autoexec.cfg`.
 

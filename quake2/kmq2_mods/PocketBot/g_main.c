@@ -1008,6 +1008,11 @@ void G_RunFrame (void)
 	if (paused)
 		return;
 
+	/* Unit-break cinematics have no BSP. Running the world here asks
+	   CM_LeafCluster for leafs from the map we just left. */
+	if (RouteMapIsCutscene (level.mapname))
+		return;
+
 	if (level.time < last_ctf_teams)
 		last_ctf_teams = 0;
 

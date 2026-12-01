@@ -1985,7 +1985,7 @@ class ChallengeCampaign:
             exe=pb._resolve_pocketbot_exe(exe)
             if exe is None:
                 return
-            mod=prefs.get('pocketbot_mod','PocketBot')
+            mod=prefs.get('pocketbot_mod','pocketbot')
             if not (exe.parent/mod).is_dir():
                 messagebox.showerror('Missing PocketBot mod',
                     'Set the PocketBot mod folder on the PocketBot tab.');return

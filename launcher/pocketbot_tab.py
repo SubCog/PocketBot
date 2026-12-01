@@ -97,7 +97,7 @@ class PocketBotTab:
             'rescue': normalize_scope_label(self.data_dir, self.prefs.get('rescue_scope'), 'rescue'),
             'enemy': normalize_scope_label(self.data_dir, self.prefs.get('enemy_scope'), 'enemy'),
         }
-        self.mod_var = tk.StringVar(value=self.prefs.get('pocketbot_mod', 'PocketBot'))
+        self.mod_var = tk.StringVar(value='pocketbot')
         self._build()
         self._load_companions()
         # Defer PAK/skin scans until the window has painted / this tab is opened.
@@ -146,18 +146,9 @@ class PocketBotTab:
             if self.show_chrome:
                 mod_row = ttk.Frame(host)
                 mod_row.pack(fill='x', pady=(0, 10))
-                ttk.Label(mod_row, text='POCKETBOT MOD FOLDER').pack(side='left')
-                self.mod_combo = ttk.Combobox(mod_row, textvariable=self.mod_var, width=28)
-                self.mod_combo.pack(side='left', padx=(10, 6))
-                ttk.Button(mod_row, text='Refresh', command=self.refresh_mod_choices).pack(side='left', padx=(0, 6))
-            else:
-                self.mod_combo = ttk.Combobox(host, textvariable=self.mod_var, width=28)
+                ttk.Label(mod_row, text='MOD  pocketbot').pack(side='left')
             notebook = ttk.Notebook(host)
             notebook.pack(fill='both', expand=True)
-
-        # Hidden combo when the shell owns Setup gear (parent is already the notebook).
-        if isinstance(self.parent, ttk.Notebook):
-            self.mod_combo = ttk.Combobox(self.parent, textvariable=self.mod_var, width=28)
 
         self.campaign_page = ttk.Frame(notebook)
         self.squad_page = ttk.Frame(notebook)
@@ -520,13 +511,10 @@ class PocketBotTab:
         self.enemy_summary = panel.summary
 
     def mod_choices(self) -> list[str]:
-        try:
-            return list(self.mod_combo.cget('values') or ())
-        except tk.TclError:
-            return []
+        return ['pocketbot']
 
     def _apply_prefs_to_vars(self):
-        self.mod_var.set(self.prefs.get('pocketbot_mod', 'PocketBot'))
+        self.mod_var.set('pocketbot')
         skill_val = clamp_skill(self.prefs.get('skill', 1))
         self.skill_var.set(DIFFICULTY_LABELS[skill_val])
         self.squad_skill_var.set(DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_squad_skill', skill_val))])
@@ -590,7 +578,7 @@ class PocketBotTab:
     def collect_prefs(self) -> dict:
         prefs = dict(DEFAULT_PREFS)
         prefs.update(self.prefs)
-        prefs['pocketbot_mod'] = self.mod_var.get().strip() or 'PocketBot'
+        prefs['pocketbot_mod'] = 'pocketbot'
         prefs['skill'] = skill_from_label(self.skill_var.get())
         prefs['pb_squad_skill'] = skill_from_label(self.squad_skill_var.get())
         prefs['pb_rescue_skill'] = skill_from_label(self.rescue_skill_var.get())
@@ -661,7 +649,7 @@ class PocketBotTab:
         # (e.g. preset row barny/barny — only pine.pcx exists). Repair the pool.
         try:
             exe = Path(self.app.vars['exe'].get().strip())
-            mod = (prefs.get('pocketbot_mod') or self.mod_var.get() or 'PocketBot').strip()
+            mod = 'pocketbot'
             if exe.is_file() and prefs.get('pb_rescue_mode') == 'fun':
                 raw_pool = [p for p in str(prefs.get('pb_rescue_skins', '')).split(';') if p.strip()]
                 fixed = coerce_skin_list(exe.parent, mod, raw_pool)
@@ -720,18 +708,7 @@ class PocketBotTab:
         return path if path.is_dir() else None
 
     def refresh_mod_choices(self, *, reload_files: bool = True):
-        exe = Path(self.app.vars['exe'].get().strip())
-        root = exe.parent if exe.is_file() else None
-        choices = detect_pocketbot_mods(root) if root else []
-        current = self.mod_var.get().strip()
-        if current and current not in choices and choices:
-            self.mod_combo.configure(values=[current] + choices)
-        else:
-            self.mod_combo.configure(values=choices)
-        if not current and choices:
-            preferred = next((c for c in choices if 'pocket' in c.casefold()), None)
-            preferred = preferred or next((c for c in choices if (root / c / 'loadouts.cfg').is_file()), choices[0])
-            self.mod_var.set(preferred)
+        self.mod_var.set('pocketbot')
         if reload_files:
             self.reload_loadouts()
             self.scan_skins()
@@ -752,7 +729,7 @@ class PocketBotTab:
 
     def _refresh_rescue_flags(self):
         exe = Path(self.app.vars['exe'].get().strip())
-        mod = self.mod_var.get().strip() or 'PocketBot'
+        mod = self.mod_var.get().strip() or 'pocketbot'
         maps = self.loadouts.all_maps()
         if not exe.is_file() or not maps:
             self.rescue_maps = set()
@@ -778,7 +755,7 @@ class PocketBotTab:
         tree = self.map_tree
         tree.delete(*tree.get_children())
         progress = load_progress(self.data_dir)
-        mod = self.mod_var.get().strip() or 'PocketBot'
+        mod = self.mod_var.get().strip() or 'pocketbot'
         for i, unit in enumerate(self.loadouts.units):
             uid = f'unit-{i}'
             unit_id, _title = unit_key_for_map(
@@ -1326,7 +1303,7 @@ class PocketBotTab:
 
     def scan_skins(self):
         exe = Path(self.app.vars['exe'].get().strip())
-        mod = self.mod_var.get().strip() or 'PocketBot'
+        mod = self.mod_var.get().strip() or 'pocketbot'
         if not exe.is_file():
             self.installed_skins = []
         else:
@@ -1616,7 +1593,7 @@ class PocketBotTab:
             return
         bot = bots[items[0]]
         exe = Path(self.app.vars['exe'].get().strip())
-        mod = self.mod_var.get().strip() or 'PocketBot'
+        mod = self.mod_var.get().strip() or 'pocketbot'
         ppm = find_skin_icon_ppm(exe.parent, mod, bot.skin) if exe.is_file() else None
         if not ppm:
             panel.set_icon(text=bot.skin.split('/')[-1])
@@ -1748,6 +1725,14 @@ class PocketBotTab:
 
     def _resolve_pocketbot_exe(self, exe: Path) -> Path | None:
         """Prefer kmquake2.exe beside the selected engine when Yamagi was chosen."""
+        exe = Path(exe)
+        if exe.name.casefold() == 'kmquake2_x64.exe':
+            mod = exe.parent / 'pocketbot'
+            if not (mod / 'kmq2gamex64.dll').is_file():
+                win32 = exe.parent / 'kmquake2.exe'
+                if win32.is_file() and (mod / 'kmq2gamex86.dll').is_file():
+                    self.app.status('kmquake2_x64.exe needs kmq2gamex64.dll. Launching kmquake2.exe so PocketBot loads.')
+                    return win32
         if looks_like_kmquake2(exe):
             return exe
         sibling = exe.parent / 'kmquake2.exe'
@@ -1800,7 +1785,7 @@ class PocketBotTab:
         progress = load_progress(self.data_dir)
         progress = merge_map_clear(
             progress,
-            mod=watch.get('mod') or 'PocketBot',
+            mod=watch.get('mod') or 'pocketbot',
             unit_id=watch.get('unit_id') or '1',
             unit_title=watch.get('unit_title') or 'Unit 1',
             mapname=watch.get('mapname') or '',

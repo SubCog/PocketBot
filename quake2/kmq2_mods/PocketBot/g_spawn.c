@@ -1292,11 +1292,20 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	if (PocketBotsEnabled ())
 		PocketBotMapStateCullKilled ();
 
-	// we might read in a CTF flag
-	PlayerTrail_Init ();
+	/* A unit break is a picture or a cinematic, not a map. The route table
+	   for the map we just left was already written. Do not lay nodes here. */
+	if (RouteMapIsCutscene (level.mapname))
+	{
+		gi.cvar_set ("bot_calc_nodes", "0");
+		trail_active = false;
+		gi.dprintf ("PocketBot: cutscene %s — route table waits for the next map.\n",
+			level.mapname);
+	}
+	else
+		PlayerTrail_Init ();
 
 	/* After trail init so inject can use route nodes; after cull so count is live. */
-	if (PocketBotsEnabled ())
+	if (PocketBotsEnabled () && !RouteMapIsCutscene (level.mapname))
 		PocketBotRescueInjectFill ();
 
 	// Knightmare- unload the alias script file

@@ -14,11 +14,27 @@ import re
 import random
 import shutil
 import struct
+import sys
 import zipfile
 
 from balance import balance_config_lines
 
-APP_VERSION = "0.7.0"
+
+def release_version() -> str:
+    """The PocketBot release number, shared with the GitHub release tag."""
+    if getattr(sys, "frozen", False):
+        path = Path(sys.executable).resolve().parent / "VERSION"
+    else:
+        path = Path(__file__).resolve().parent.parent / "VERSION"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    line = text.strip().splitlines()[0].strip() if text.strip() else ""
+    return line or "0.7.1"
+
+
+APP_VERSION = release_version()
 MAP_PATTERN = re.compile(r"^maps/([^/\\]+)\.bsp$", re.IGNORECASE)
 MAP_ID = re.compile(r"^[a-zA-Z0-9_.-]{1,80}$")
 ROUTE_SUFFIXES = (".rt2", ".rt3", ".rtz", ".rte", ".rt")
@@ -975,12 +991,16 @@ def client_config_lines(settings: dict) -> list[str]:
     from balance import PROFILE_048
 
     lines = ['// Player / client settings (not server match rules).',
-             'set freelook "1"', 'set lookspring "0"', '+mlook']
+             'set freelook "1"', 'set lookspring "0"', '+mlook',
+             'bind w "+forward"', 'bind a "+moveleft"',
+             'bind s "+back"', 'bind d "+moveright"']
 
-    def optional_int(key: str, cvar: str, minimum: int, maximum: int) -> None:
+    def optional_int(key: str, cvar: str, minimum: int, maximum: int, default: str | None = None) -> None:
         raw = str(settings.get(key, '')).strip()
         if not raw:
-            return
+            if default is None:
+                return
+            raw = default
         if not re.fullmatch(r'[0-9]{1,6}', raw):
             raise ValueError(f'{key}: enter a whole number ({minimum}–{maximum}), or leave blank.')
         value = int(raw)
@@ -988,7 +1008,7 @@ def client_config_lines(settings: dict) -> list[str]:
             raise ValueError(f'{key}: enter a value from {minimum} to {maximum}.')
         lines.append(f'set {cvar} "{value}"')
 
-    optional_int('game_fov', 'fov', 60, 140)
+    optional_int('game_fov', 'fov', 60, 140, default='110')
     fps = str(settings.get('game_fps', '')).strip()
     if fps:
         target = str(settings.get('game_fps_target', 'Auto (by profile)'))
@@ -1457,6 +1477,8 @@ def make_launch_config(settings: dict, *, favorite_hotkey: bool = False) -> str:
         from balance import onegun_config_lines
         lines.extend(onegun_config_lines(settings))
     lines.append('set use_runes "1"' if str(settings.get('use_runes','0')).lower() in ('1','true','yes') else 'set use_runes "0"')
+    from pocketbot_launch import lithium_off_lines
+    lines.extend(lithium_off_lines(include_runes=False))
     # The original Paul.cfg supports referencing an existing replacement file.
     # Editing its grammar is deliberately out-of-scope until we verify it.
     if not onegun and str(settings.get('use_replacelist', 0)).strip().lower() in ('1', 'true', 'yes'):

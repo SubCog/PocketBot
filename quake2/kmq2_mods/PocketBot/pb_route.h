@@ -43,6 +43,8 @@
 #ifndef PB_ROUTE_H
 #define PB_ROUTE_H
 
+/* True for the interstitial files between units: .cin .roq .pcx .dm2. */
+qboolean	RouteMapIsCutscene (const char *mapname);
 void		RouteMapping_LevelStart (void);
 void		RouteMapping_Frame (void);
 void		RouteApplyLearning (void);

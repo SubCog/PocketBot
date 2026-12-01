@@ -100,7 +100,7 @@ ERASER_DLL_ULTRA = 'ultra'
 ERASER_DLL_POCKETBOT_MATCH = 'pocketbot_match'
 
 DEFAULTS = {
-    'exe': '', 'mod': 'eraser', 'mode': 'Local / LAN', 'hostname': 'PocketBot Server',
+    'exe': '', 'mod': 'pocketbot', 'mode': 'Local / LAN', 'hostname': 'PocketBot Server',
     'port': '27910', 'maxclients': '64', 'bot_num': '7', 'skill': '1',
     'bot_auto_skill': 0, 'bot_chat': 1, 'bot_calc_nodes': 1,
     'bot_density': '1', 'specify_bot_num': 0,
@@ -114,7 +114,7 @@ DEFAULTS = {
 
     **{'bot_same_' + weapon: 1 for weapon in ('blaster','shotgun','sshotgun','machinegun','chaingun','rocketlauncher','hyperblaster','railgun','bfg')},
     'favorite_key': 'F9', 'favorite_hotkey': 0,
-    'game_fov': '', 'game_fps': '', 'game_fps_target': 'Auto (by profile)',
+    'game_fov': '110', 'game_fps': '', 'game_fps_target': 'Auto (by profile)',
     'game_sensitivity': '', 'game_crosshair': 'Keep game setting',
     'game_always_run': 'Keep game setting', 'game_weapon_hand': 'Keep game setting',
     'game_show_weapon': 'Keep game setting', 'game_player_name': '',
@@ -318,14 +318,11 @@ class Launcher(tk.Tk):
         self.version_choice.set(VERSION_POCKETBOT_MATCH)
         self.version_choice.pack(side='left', padx=(8, 14))
         self.version_choice.bind('<<ComboboxSelected>>', self._on_version_choice)
-        ttk.Label(row, text='MOD', style='PanelMuted.TLabel').pack(side='left')
-        self.mod_combo = ttk.Combobox(row, textvariable=self.vars['mod'], width=16)
-        self.mod_combo.pack(side='left', padx=(8, 6))
         ttk.Button(row, text='Scan maps', command=self.scan).pack(side='left')
         tk.Label(
             gear,
-            text='PocketBot DLL — match mode uses the PocketBot mod folder (Setup under PocketBot) '
-                 'with pocketbots 0 for Ultra-style DM/CTF. Campaign rescue/tether stay off.',
+            text='Arena loads the pocketbot folder beside the engine. '
+                 'Match mode keeps pocketbots off, so campaign rescue and the leash stay off.',
             bg=PANEL, fg=MUTED, wraplength=1100, justify='left',
         ).pack(anchor='w', padx=12, pady=(0, 8))
 
@@ -373,10 +370,7 @@ class Launcher(tk.Tk):
         ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
         ttk.Entry(row, textvariable=self.vars['exe'], width=42).pack(side='left', padx=(8, 6), fill='x', expand=True)
         ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(0, 14))
-        ttk.Label(row, text='POCKETBOT MOD', style='PanelMuted.TLabel').pack(side='left')
-        self.pocketbot_mod_combo = ttk.Combobox(row, width=22)
-        self.pocketbot_mod_combo.pack(side='left', padx=(8, 6))
-        ttk.Button(row, text='Refresh', command=self._refresh_pocketbot_mods).pack(side='left')
+        ttk.Label(row, text='MOD  pocketbot', style='PanelMuted.TLabel').pack(side='left')
 
         pb_tabs = ttk.Notebook(frame)
         pb_tabs.pack(fill='both', expand=True)
@@ -385,10 +379,7 @@ class Launcher(tk.Tk):
         # PocketBotTab owns Campaign / Squad / Rescue / Enemy secondary pages.
         self.pocketbot_tab = PocketBotTab(self, pb_tabs, show_chrome=False)
         self.coop_tab = self.pocketbot_tab.campaign_page  # alias for older callers
-        self.pocketbot_mod_combo.configure(textvariable=self.pocketbot_tab.mod_var)
-        self.pocketbot_tab.refresh_mod_choices(reload_files=False)
-        self._sync_pocketbot_mod_combo()
-        self.pocketbot_mod_combo.bind('<<ComboboxSelected>>', lambda *_: self._on_pocketbot_mod_picked())
+        self.pocketbot_tab.mod_var.set('pocketbot')
         self.pocketbot_tab.mod_var.trace_add('write', lambda *_: self._sync_gear_summaries())
 
     def _build_challenge_mode(self):
@@ -438,7 +429,7 @@ class Launcher(tk.Tk):
         if mode == 'pocketbot' and hasattr(self, 'pocketbot_tab'):
             self.pocketbot_tab.ensure_ready()
             self.pocketbot_tab.reload_shared_presets()
-            self._sync_pocketbot_mod_combo()
+            self.pocketbot_tab.mod_var.set('pocketbot')
         if mode == 'eraser' and self._bots_tab_visible():
             self._reload_shared_preset()
 
@@ -535,24 +526,8 @@ class Launcher(tk.Tk):
     def _launch_pocketbot(self):
         if hasattr(self, 'pocketbot_tab'):
             self.pocketbot_tab.ensure_ready()
-            self._sync_pocketbot_mod_combo()
+            self.pocketbot_tab.mod_var.set('pocketbot')
             self.pocketbot_tab.launch()
-
-    def _sync_pocketbot_mod_combo(self):
-        if hasattr(self, 'pocketbot_tab') and hasattr(self, 'pocketbot_mod_combo'):
-            self.pocketbot_mod_combo.configure(values=self.pocketbot_tab.mod_choices())
-
-    def _on_pocketbot_mod_picked(self, _event=None):
-        if hasattr(self, 'pocketbot_tab'):
-            self.pocketbot_tab.reload_loadouts()
-            self.pocketbot_tab.scan_skins()
-            self._sync_gear_summaries()
-
-    def _refresh_pocketbot_mods(self):
-        if hasattr(self, 'pocketbot_tab'):
-            self.pocketbot_tab.refresh_mod_choices()
-            self._sync_pocketbot_mod_combo()
-            self._sync_gear_summaries()
 
     def _panel(self, parent, title, subtitle):
         outer = ttk.Frame(parent, style='Panel.TFrame')
@@ -880,7 +855,7 @@ class Launcher(tk.Tk):
         if self.vars['exe'].get():
             if hasattr(self, 'pocketbot_tab'):
                 self.pocketbot_tab.ensure_ready()
-                self._sync_pocketbot_mod_combo()
+                self.pocketbot_tab.mod_var.set('pocketbot')
             self.scan()
         elif self._match_skins_dirty and self._bots_tab_visible():
             self._refresh_match_panel()
@@ -1228,7 +1203,7 @@ class Launcher(tk.Tk):
         player = self._panel(row, 'Player preferences', 'Optional overrides for this launch')
         for col, panel in enumerate([view,mouse,player]):
             panel.grid(row=0,column=col,sticky='nsew',padx=(0,14) if col < 2 else 0)
-        self._field(view, 'Field of view (60–140; blank = unchanged)', 'game_fov')
+        self._field(view, 'Field of view (60–140)', 'game_fov')
         self._field(view, 'FPS cap (30–1000; blank = unchanged)', 'game_fps')
         self._field(view, 'FPS command / engine', 'game_fps_target',
                     ['Auto (by profile)', 'Original Quake II (cl_maxfps)',
@@ -1241,7 +1216,8 @@ class Launcher(tk.Tk):
         self._field(mouse, 'Mouse sensitivity (blank = unchanged)', 'game_sensitivity')
         self._field(mouse, 'Always run', 'game_always_run', ['Keep game setting','On','Off'])
         tk.Label(mouse, text='Enabled automatically at launch: freelook 1, lookspring 0, +mlook.\n'
-                 'These are generated commands, not extra checkboxes.',
+                 'WASD moves: W forward, A left, S back, D right.\n'
+                 'These are written on each launch.',
                  bg=PANEL, fg=TEAL, justify='left', wraplength=345).pack(
                      anchor='w', padx=15, pady=(12,20))
         self._field(player, 'Player name (blank = unchanged)', 'game_player_name')
@@ -1254,7 +1230,7 @@ class Launcher(tk.Tk):
         ttk.Button(actions, text='Preview client config', command=self._preview_game_cfg).pack(side='left')
         ttk.Button(actions, text='Save game settings', command=self.save_settings).pack(side='right')
         tk.Label(outer, text='Client settings are written to the launcher-owned eu_launcher.cfg and run before the first map. '
-                 'Other game configs and key bindings remain untouched.',
+                 'WASD and field of view are set on each launch. Other key bindings stay as they are.',
                  bg=BG, fg=MUTED, justify='left', wraplength=1000).pack(anchor='w')
 
     def _preview_game_cfg(self):
@@ -1748,24 +1724,15 @@ class Launcher(tk.Tk):
             self.version_choice.set(VERSION_CLASSIC)
 
     def _pocketbot_match_mod_name(self) -> str:
-        """PocketBot mod folder for Setup VERSION 'PocketBot DLL — match mode'."""
-        if hasattr(self, 'pocketbot_tab'):
-            name = self.pocketbot_tab.mod_var.get().strip()
-            if name:
-                return name
+        """Arena and Campaign Coop both launch the pocketbot folder."""
         exe = self.vars['exe'].get().strip() if self.vars.get('exe') else ''
-        if not exe:
-            return ''
-        from pocketbot_launch import detect_pocketbot_mods
-        mods = detect_pocketbot_mods(Path(exe).parent)
-        return mods[0] if mods else ''
+        if exe and (Path(exe).parent / 'pocketbot').is_dir():
+            return 'pocketbot'
+        return ''
 
     def _resolve_eraser_launch_mod(self, settings: dict | None = None) -> str:
-        """Mod folder for Eraser Ultra Launch / Challenge DM (may be PocketBot)."""
-        settings = settings if settings is not None else self.get_settings()
-        if str(settings.get('eraser_dll', ERASER_DLL_POCKETBOT_MATCH)) == ERASER_DLL_POCKETBOT_MATCH:
-            return self._pocketbot_match_mod_name()
-        return str(settings.get('mod', '')).strip()
+        """Every mode loads the pocketbot folder beside the engine."""
+        return 'pocketbot'
 
     def _on_profile_changed(self, _event=None):
         self._sync_version_ui()
@@ -1901,14 +1868,10 @@ class Launcher(tk.Tk):
         chosen = filedialog.askopenfilename(title='Choose your Quake II engine', filetypes=[('Quake II executable','*.exe'),('All files','*.*')])
         if chosen:
             self.vars['exe'].set(chosen)
-            root = Path(chosen).parent
-            guesses = [p.name for p in root.iterdir() if p.is_dir() and ('eraser' in p.name.lower() or 'ultra' in p.name.lower())]
-            self.mod_combo['values'] = guesses + [p.name for p in root.iterdir() if p.is_dir() and p.name not in guesses]
-            if guesses:
-                self.vars['mod'].set(guesses[0])
+            self.vars['mod'].set('pocketbot')
             if hasattr(self, 'pocketbot_tab'):
+                self.pocketbot_tab.mod_var.set('pocketbot')
                 self.pocketbot_tab.refresh_mod_choices()
-                self._sync_pocketbot_mod_combo()
             # If Setup was open for a first-time prompt, collapse once filled.
             mode = getattr(self, '_mode', 'eraser')
             if mode in self._mode_prompted and not self._mode_incomplete(mode):
@@ -1944,6 +1907,11 @@ class Launcher(tk.Tk):
                 else:
                     using_map = str(legacy).strip().lower() in ('1', 'true', 'yes')
                     var.set(0 if using_map else 1)
+            elif key == 'game_fov':
+                saved = str(user.get(key, '')).strip()
+                var.set(saved or DEFAULTS['game_fov'])
+            elif key == 'mod':
+                var.set('pocketbot')
             elif key == 'hostname':
                 saved = str(user.get(key, DEFAULTS['hostname']))
                 if saved == 'Eraser Ultra Server':
@@ -2064,9 +2032,10 @@ class Launcher(tk.Tk):
             self.status('Choose a valid Quake II executable. No game files have been modified.')
             return
         root = exe.parent
-        mod = self.vars['mod'].get().strip()
-        if not mod or not (root/mod).is_dir() or Path(mod).name != mod:
-            messagebox.showwarning('Missing mod folder', 'Set the name of your installed mod subfolder, located beside the Quake II executable.')
+        mod = 'pocketbot'
+        self.vars['mod'].set(mod)
+        if not (root / mod).is_dir():
+            messagebox.showwarning('Missing mod folder', 'The pocketbot folder must sit beside the Quake II executable.')
             return
         try:
             extra = [Path(s.strip()) for s in self.vars['route_extra_paths'].get().split(';') if s.strip()]
@@ -2081,8 +2050,8 @@ class Launcher(tk.Tk):
         self._refresh_authors()
         self._refresh_installed_bots(root, mod)
         if hasattr(self, 'pocketbot_tab'):
+            self.pocketbot_tab.mod_var.set('pocketbot')
             self.pocketbot_tab.refresh_mod_choices(reload_files=False)
-            self._sync_pocketbot_mod_combo()
         if self.family_filter_var.get() not in self.family_filter['values']:
             self.family_filter_var.set('All families')
         self._refresh_player_filter()
@@ -2720,6 +2689,11 @@ class Launcher(tk.Tk):
                 settings = self.get_settings()
                 self.save_settings()
         exe = Path(settings['exe'].strip())
+        if exe.name.casefold() == 'kmquake2_x64.exe' and not (exe.parent / 'pocketbot' / 'kmq2gamex64.dll').is_file():
+            win32 = exe.parent / 'kmquake2.exe'
+            if win32.is_file():
+                self.status('kmquake2_x64.exe needs kmq2gamex64.dll in pocketbot. Launching kmquake2.exe.')
+                exe = win32
         match_mode = str(settings.get('eraser_dll', ERASER_DLL_POCKETBOT_MATCH)) == ERASER_DLL_POCKETBOT_MATCH
         mod_name = self._resolve_eraser_launch_mod(settings)
         q = self.lib.state['queue']

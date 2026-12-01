@@ -35,7 +35,7 @@ DIFFICULTY_LABELS = (
 )
 
 DEFAULT_PREFS = {
-    'pocketbot_mod': 'PocketBot',
+    'pocketbot_mod': 'pocketbot',
     'map': 'base1',
     'skill': 1,  # campaign / Strogg difficulty (vanilla Quake II skill)
     'pb_squad_skill': 1,  # Eraser companions
@@ -214,6 +214,25 @@ def detect_pocketbot_mods(game_root: Path) -> list[str]:
     return ordered
 
 
+def lithium_off_lines(*, include_runes: bool = True) -> list[str]:
+    """Lithium extras stay off until the launcher grows controls for them.
+
+    Capture the Flag still receives the grapple weapon in the game DLL.
+    """
+    lines = [
+        '// Lithium extras off. CTF still gets the grapple weapon.',
+        'set use_hook "0"',
+        'set sk_hook_offhand "0"',
+        'set grapple "0"',
+        'set use_lithiumrunes "0"',
+        'set use_packs "0"',
+        'set use_lasers "0"',
+    ]
+    if include_runes:
+        lines.insert(1, 'set use_runes "0"')
+    return lines
+
+
 def pocketbot_config(prefs: dict, bot_num: int) -> str:
     leash = max(1, min(10, int(prefs.get('pb_leash_level', 3))))
     breach = max(0, int(prefs.get('pb_tether_breach_time', 7)))
@@ -250,7 +269,7 @@ def pocketbot_config(prefs: dict, bot_num: int) -> str:
     max_rescue = clamp_int(prefs.get('pb_max_deployed_rescue', 4), 0, 32, 4)
     rescue_names = str(prefs.get('pb_rescue_names', '')).replace('"', '').replace('\n', ' ').strip()
     human_items = 1 if int(prefs.get('pb_human_items', 1)) else 0
-    return '\n'.join([
+    body = [
         '// PocketBot campaign launch (launcher-owned; not a DLL patch).',
         'set pocketbots 1',
         f'set bot_num {bot_num}',
@@ -278,14 +297,22 @@ def pocketbot_config(prefs: dict, bot_num: int) -> str:
         f'set pb_human_items {human_items}',
         f'set pb_carry_default {carry}',
         'set pb_loadout 1',
+        *lithium_off_lines(),
+        'bind p "pb_pokeball"',
+        'bind + "pb_leash_up"',
+        'bind = "pb_leash_up"',
+        'bind - "pb_leash_down"',
         'bind F5 "pb_pokeball"',
         'bind F6 "pb_deploy"',
         'bind F7 "pb_leash_down"',
         'bind F8 "pb_leash_up"',
         'bind F11 "status"',
-        'echo "PocketBot: F5 stow/deploy | F6 deploy one | F7/F8 leash | F11 status"',
-        '',
-    ])
+        'echo "PocketBot: P stow/deploy | + / - tether | F6 deploy one | F11 status"',
+    ]
+    from core import client_config_lines
+    body.extend(client_config_lines(prefs))
+    body.append('')
+    return '\n'.join(body)
 
 
 def looks_like_kmquake2(exe: Path) -> bool:

@@ -1579,6 +1579,23 @@ static void RouteDecide (qboolean final_try)
 		RouteBeginIncoming (pct, linked, total, false);
 }
 
+qboolean RouteMapIsCutscene (const char *mapname)
+{
+	size_t		n;
+	const char	*ext;
+
+	if (!mapname || !mapname[0])
+		return true;
+	n = strlen (mapname);
+	if (n <= 4)
+		return false;
+	ext = mapname + n - 4;
+	if (!Q_stricmp (ext, ".cin") || !Q_stricmp (ext, ".roq")
+		|| !Q_stricmp (ext, ".pcx") || !Q_stricmp (ext, ".dm2"))
+		return true;
+	return false;
+}
+
 void RouteMapping_LevelStart (void)
 {
 	route_item_count = 0;
@@ -1633,6 +1650,11 @@ void RouteMapping_Frame (void)
 {
 	int		linked, total, pct, attack, secs;
 	float	remain;
+
+	/* Unit breaks (base3 -> eou1_.cin+train) have no BSP. Building the
+	   route here walks the previous map's leafs and drops CM_LeafCluster. */
+	if (RouteMapIsCutscene (level.mapname))
+		return;
 
 	/* droptofloor places items at 0.2s and only then fills the item lists.
 	   Scoring before that sees an empty map and used to mark the route done. */
