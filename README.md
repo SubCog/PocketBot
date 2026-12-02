@@ -36,7 +36,7 @@ Maps, bot pools, ratings, and challenge progress are stored in `%APPDATA%\Eraser
 
 ## The launcher
 
-The left side has three modes.
+The left side has three modes. Campaign Coop is first.
 
 **Arena** is deathmatch and CTF. The map library scans the game install, shows route coverage, and can fill the bot count from the map. Families group filename packs such as stock Quake II, Maric, and Le Ray. Authors can be searched and starred. Older copies of the same map can be hidden. Level rating is 5 Excellent down through 1 Bad.
 
@@ -44,7 +44,7 @@ The left side has three modes.
 
 **Challenges** are single missions. A tile can be deathmatch, PocketBot coop, or an objectives mission. Stars and best times are kept per difficulty.
 
-Arena uses the PocketBot DLL with `pocketbots 0`, so campaign rescue and the leash stay off and the game plays as Eraser Ultra deathmatch. Setup → Check for updates looks on GitHub for a newer PocketBot release.
+Arena uses the PocketBot DLL with `pocketbots 0`, so campaign rescue and the leash stay off and the game plays as Eraser Ultra deathmatch. Setup in the title bar is shared by Campaign Coop, Arena, and Challenges. Check for updates looks on GitHub for a newer PocketBot release.
 
 In Arena, bot count is either a fixed number or the map's route score times **Bot density**. Density `1` keeps the map's number. `1.5` is half again as many. `0.5` is half.
 

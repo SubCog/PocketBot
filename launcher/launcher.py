@@ -645,8 +645,8 @@ class Launcher(tk.Tk):
         self._match_skins: set[str] = set()
         self._match_refreshing = False
         self._match_skins_dirty = True
-        self._mode = 'eraser'
-        self._gear_open = {'eraser': False, 'pocketbot': False, 'challenge': False}
+        self._mode = 'pocketbot'
+        self._setup_open = False
         self._mode_prompted = set()
         self._download_dialog = None
         self.author_lookup_queue = queue.SimpleQueue()
@@ -658,7 +658,7 @@ class Launcher(tk.Tk):
         self.refresh_queue()
         self.refresh_history()
         self._sync_gear_summaries()
-        self.status('Choose a gameplay mode. Set the game executable under Setup (gear) if prompted.')
+        self.status('Choose a gameplay mode. Set the game executable under Setup if prompted.')
         self.after(500, self._poll_logs)
         self.protocol('WM_DELETE_WINDOW', self._on_close)
         # Paint the window before map/skin scans so a busy first open does not look hung.
@@ -751,8 +751,9 @@ class Launcher(tk.Tk):
                  font=('Segoe UI Semibold', 22)).pack(side='left')
         tk.Label(brand, text='Based on Eraser Ultra', bg=BG, fg=MUTED,
                  font=('Segoe UI', 11)).pack(side='left', padx=(12, 0), pady=(8, 0))
+        ttk.Button(brand, text='⚙  Setup', command=self._toggle_setup).pack(side='right')
         self.summary_label = ttk.Label(brand, text='', style='Muted.TLabel')
-        self.summary_label.pack(side='right')
+        self.summary_label.pack(side='right', padx=(0, 12))
 
         body = ttk.Frame(self)
         body.pack(fill='both', expand=True, padx=16, pady=(0, 8))
@@ -763,8 +764,8 @@ class Launcher(tk.Tk):
         rail.grid(row=0, column=0, sticky='nsw', padx=(0, 12))
         self._nav_buttons = {}
         for index, (key, label) in enumerate((
-            ('eraser', 'Arena'),
             ('pocketbot', 'Campaign Coop'),
+            ('eraser', 'Arena'),
             ('challenge', 'Challenges'),
         )):
             btn = ttk.Button(rail, text=label, style='Nav.TButton',
@@ -775,10 +776,10 @@ class Launcher(tk.Tk):
         self.mode_host = ttk.Frame(body)
         self.mode_host.grid(row=0, column=1, sticky='nsew')
         self.mode_frames = {}
-        self.gear_panels = {}
         self.gear_summaries = {}
         self._mode_notebooks = {}
 
+        self._build_shared_setup()
         self._build_eraser_mode()
         self._build_pocketbot_mode()
         self._build_challenge_mode()
@@ -791,7 +792,7 @@ class Launcher(tk.Tk):
 
         # Compatibility alias: older helpers referred to the flat top notebook.
         self.tabs = self.eraser_tabs
-        self._select_mode('eraser', prompt=False)
+        self._select_mode('pocketbot', prompt=False)
 
     def _build_eraser_mode(self):
         frame = ttk.Frame(self.mode_host)
@@ -804,24 +805,6 @@ class Launcher(tk.Tk):
         self.gear_summaries['eraser'].pack(side='left', padx=(12, 0))
         ttk.Button(toolbar, text='LAUNCH QUAKE II  ▶', style='Accent.TButton',
                    command=self.launch).pack(side='right')
-        ttk.Button(toolbar, text='⚙  Setup', command=lambda: self._toggle_gear('eraser')).pack(
-            side='right', padx=(0, 8))
-
-        gear = ttk.Frame(frame, style='Panel.TFrame')
-        self.gear_panels['eraser'] = gear
-        row = ttk.Frame(gear, style='Panel.TFrame')
-        row.pack(fill='x', padx=12, pady=10)
-        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
-        ttk.Entry(row, textvariable=self.vars['exe'], width=42).pack(side='left', padx=(8, 6), fill='x', expand=True)
-        ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(0, 14))
-        ttk.Button(row, text='Check for updates', command=self._check_for_updates).pack(side='left')
-        tk.Label(
-            gear,
-            text='Arena loads the pocketbot folder beside the engine. '
-                 'Match mode keeps pocketbots off, so campaign rescue and the leash stay off.',
-            bg=PANEL, fg=MUTED, wraplength=1100, justify='left',
-        ).pack(anchor='w', padx=12, pady=(0, 8))
-        self._pack_player_models_row(gear)
 
         self.eraser_tabs = ttk.Notebook(frame)
         self.eraser_tabs.pack(fill='both', expand=True)
@@ -857,18 +840,6 @@ class Launcher(tk.Tk):
         self.gear_summaries['pocketbot'].pack(side='left', padx=(12, 0))
         ttk.Button(toolbar, text='LAUNCH POCKETBOT  ▶', style='Accent.TButton',
                    command=self._launch_pocketbot).pack(side='right')
-        ttk.Button(toolbar, text='⚙  Setup', command=lambda: self._toggle_gear('pocketbot')).pack(
-            side='right', padx=(0, 8))
-
-        gear = ttk.Frame(frame, style='Panel.TFrame')
-        self.gear_panels['pocketbot'] = gear
-        row = ttk.Frame(gear, style='Panel.TFrame')
-        row.pack(fill='x', padx=12, pady=10)
-        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
-        ttk.Entry(row, textvariable=self.vars['exe'], width=42).pack(side='left', padx=(8, 6), fill='x', expand=True)
-        ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(0, 14))
-        ttk.Label(row, text='MOD  pocketbot', style='PanelMuted.TLabel').pack(side='left')
-        self._pack_player_models_row(gear)
 
         pb_tabs = ttk.Notebook(frame)
         pb_tabs.pack(fill='both', expand=True)
@@ -889,18 +860,6 @@ class Launcher(tk.Tk):
                  font=('Segoe UI Semibold', 14)).pack(side='left')
         self.gear_summaries['challenge'] = ttk.Label(toolbar, text='', style='Muted.TLabel')
         self.gear_summaries['challenge'].pack(side='left', padx=(12, 0))
-        ttk.Button(toolbar, text='⚙  Setup', command=lambda: self._toggle_gear('challenge')).pack(side='right')
-
-        gear = ttk.Frame(frame, style='Panel.TFrame')
-        self.gear_panels['challenge'] = gear
-        row = ttk.Frame(gear, style='Panel.TFrame')
-        row.pack(fill='x', padx=12, pady=10)
-        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
-        ttk.Entry(row, textvariable=self.vars['exe'], width=48).pack(side='left', padx=(8, 6), fill='x', expand=True)
-        ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left')
-        tk.Label(gear, text='Challenges use Arena or Campaign Coop settings depending on tile kind.',
-                 bg=PANEL, fg=MUTED, wraplength=700, justify='left').pack(anchor='w', padx=12, pady=(0, 10))
-        self._pack_player_models_row(gear)
 
         ch_tabs = ttk.Notebook(frame)
         ch_tabs.pack(fill='both', expand=True)
@@ -921,7 +880,7 @@ class Launcher(tk.Tk):
                 frame.pack_forget()
         for key, btn in self._nav_buttons.items():
             btn.configure(style='NavSelected.TButton' if key == mode else 'Nav.TButton')
-        self._apply_gear_visibility(mode)
+        self._apply_setup_visibility()
         self._sync_gear_summaries()
         if prompt:
             self.after_idle(lambda: self._ensure_mode_ready(mode))
@@ -932,9 +891,26 @@ class Launcher(tk.Tk):
         if mode == 'eraser' and self._bots_tab_visible():
             self._reload_shared_preset()
 
-    def _toggle_gear(self, mode: str):
-        self._gear_open[mode] = not self._gear_open.get(mode, False)
-        self._apply_gear_visibility(mode)
+    def _build_shared_setup(self):
+        """One Setup panel for Campaign Coop, Arena, and Challenges."""
+        gear = ttk.Frame(self.mode_host, style='Panel.TFrame')
+        self.shared_gear = gear
+        row = ttk.Frame(gear, style='Panel.TFrame')
+        row.pack(fill='x', padx=12, pady=10)
+        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
+        ttk.Entry(row, textvariable=self.vars['exe'], width=42).pack(side='left', padx=(8, 6), fill='x', expand=True)
+        ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(0, 14))
+        ttk.Button(row, text='Check for updates', command=self._check_for_updates).pack(side='left')
+        tk.Label(
+            gear,
+            text='Campaign Coop, Arena, and Challenges share this game executable and the pocketbot folder beside it.',
+            bg=PANEL, fg=MUTED, wraplength=1100, justify='left',
+        ).pack(anchor='w', padx=12, pady=(0, 8))
+        self._pack_player_models_row(gear)
+
+    def _toggle_setup(self):
+        self._setup_open = not self._setup_open
+        self._apply_setup_visibility()
 
     def _mode_incomplete(self, mode: str) -> bool:
         if not self.vars.get('exe') or not self.vars['exe'].get().strip():
@@ -947,14 +923,14 @@ class Launcher(tk.Tk):
             return not self.pocketbot_tab.mod_var.get().strip()
         return False
 
-    def _apply_gear_visibility(self, mode: str):
-        panel = self.gear_panels.get(mode)
-        notebook = getattr(self, '_mode_notebooks', {}).get(mode)
-        if not panel:
+    def _apply_setup_visibility(self):
+        gear = getattr(self, 'shared_gear', None)
+        frame = self.mode_frames.get(getattr(self, '_mode', ''))
+        if gear is None:
             return
-        panel.pack_forget()
-        if self._gear_open.get(mode) and notebook is not None:
-            panel.pack(fill='x', pady=(0, 8), before=notebook)
+        gear.pack_forget()
+        if self._setup_open and frame is not None:
+            gear.pack(fill='x', pady=(0, 8), before=frame)
 
     def _sync_gear_summaries(self):
         exe = Path(self.vars['exe'].get().strip()) if self.vars.get('exe') else Path()
@@ -977,13 +953,13 @@ class Launcher(tk.Tk):
         if mode in self._mode_prompted:
             # Keep Setup open while incomplete; otherwise leave the user's toggle alone.
             if self._mode_incomplete(mode):
-                self._gear_open[mode] = True
-                self._apply_gear_visibility(mode)
+                self._setup_open = True
+                self._apply_setup_visibility()
             return
         self._mode_prompted.add(mode)
         if not self._mode_incomplete(mode):
-            self._gear_open[mode] = False
-            self._apply_gear_visibility(mode)
+            self._setup_open = False
+            self._apply_setup_visibility()
             self._sync_gear_summaries()
             return
         missing = []
@@ -998,8 +974,8 @@ class Launcher(tk.Tk):
         if mode == 'pocketbot':
             if hasattr(self, 'pocketbot_tab') and not self.pocketbot_tab.mod_var.get().strip():
                 missing.append('PocketBot mod folder')
-        self._gear_open[mode] = True
-        self._apply_gear_visibility(mode)
+        self._setup_open = True
+        self._apply_setup_visibility()
         if messagebox.askyesno(
             'Setup required',
             'This mode needs a ' + ' and '.join(missing) + '.\n\nBrowse for the game executable now?',
@@ -1007,8 +983,8 @@ class Launcher(tk.Tk):
             self.browse_exe()
         # Collapse Setup once the required fields are filled.
         if not self._mode_incomplete(mode):
-            self._gear_open[mode] = False
-            self._apply_gear_visibility(mode)
+            self._setup_open = False
+            self._apply_setup_visibility()
         self._sync_gear_summaries()
 
     def _launch_pocketbot(self):
@@ -2424,8 +2400,8 @@ class Launcher(tk.Tk):
             # If Setup was open for a first-time prompt, collapse once filled.
             mode = getattr(self, '_mode', 'eraser')
             if mode in self._mode_prompted and not self._mode_incomplete(mode):
-                self._gear_open[mode] = False
-                self._apply_gear_visibility(mode)
+                self._setup_open = False
+                self._apply_setup_visibility()
             self._sync_gear_summaries()
             self.scan()
 
