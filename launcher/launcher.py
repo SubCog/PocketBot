@@ -36,6 +36,13 @@ def _ensure_stable_runtime() -> None:
     env['PYTHON_JIT'] = '0'
     env['_EU_LAUNCHER_REEXEC'] = '1'
     env.setdefault('PYTHONDONTWRITEBYTECODE', '1')
+    if getattr(sys, 'frozen', False):
+        env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+        for key in (
+            '_MEIPASS', '_MEIPASS2', '_PYI_APPLICATION_HOME_DIR',
+            '_PYI_ARCHIVE_FILE', '_PYI_PARENT_PROCESS_LEVEL', '_PYI_SPLASH_IPC',
+        ):
+            env.pop(key, None)
     os.execve(sys.executable, [sys.executable, *sys.argv], env)
 
 

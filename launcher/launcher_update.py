@@ -235,6 +235,18 @@ $log = {_ps_quote(log)}
 function Note($message) {{
   Add-Content -LiteralPath $log -Value ((Get-Date).ToString('s') + ' ' + $message)
 }}
+function Start-Clean($path) {{
+  if (-not (Test-Path -LiteralPath $path)) {{ return }}
+  foreach ($name in @(
+    '_MEIPASS', '_MEIPASS2',
+    '_PYI_APPLICATION_HOME_DIR', '_PYI_ARCHIVE_FILE',
+    '_PYI_PARENT_PROCESS_LEVEL', '_PYI_SPLASH_IPC'
+  )) {{
+    Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue
+  }}
+  $env:PYINSTALLER_RESET_ENVIRONMENT = '1'
+  Start-Process -FilePath $path
+}}
 function Copy-Tree($from, $to, $skip) {{
   New-Item -ItemType Directory -Force -Path $to | Out-Null
   $failed = 0
@@ -263,18 +275,16 @@ try {{
   $problems = Copy-Tree $stage $dest $keep
   if ($problems -gt 0) {{
     Note 'left the current launcher in place'
-    $current = Join-Path $dest $exeName
-    if (Test-Path -LiteralPath $current) {{ Start-Process -FilePath $current }}
+    Start-Clean (Join-Path $dest $exeName)
   }} else {{
     Copy-Item -LiteralPath (Join-Path $stage $exeName) -Destination (Join-Path $dest $exeName) -Force
     Copy-Item -LiteralPath (Join-Path $stage $versionName) -Destination (Join-Path $dest $versionName) -Force
     Note 'updated'
-    Start-Process -FilePath (Join-Path $dest $exeName)
+    Start-Clean (Join-Path $dest $exeName)
   }}
 }} catch {{
   Note $_.Exception.Message
-  $current = Join-Path $dest $exeName
-  if (Test-Path -LiteralPath $current) {{ Start-Process -FilePath $current }}
+  Start-Clean (Join-Path $dest $exeName)
 }}
 Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue

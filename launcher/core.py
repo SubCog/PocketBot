@@ -31,7 +31,7 @@ def release_version() -> str:
     except OSError:
         text = ""
     line = text.strip().splitlines()[0].strip() if text.strip() else ""
-    return line or "0.7.3"
+    return line or "0.7.4"
 
 
 APP_VERSION = release_version()

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from launcher_update import (
     UpdateError, allowed_download_url, extract_release, parse_version,
-    release_from_api, safe_release_member, should_offer,
+    release_from_api, safe_release_member, should_offer, updater_script,
 )
 
 
@@ -57,6 +57,16 @@ class ReleaseDocumentTests(unittest.TestCase):
         self.assertIsNone(release_from_api(_release(draft=True)))
         self.assertFalse(allowed_download_url(
             'https://github.com/SubCog/PocketBot/releases/download/v0.8.0/other.zip', '0.8.0'))
+
+
+class RestartScriptTests(unittest.TestCase):
+    def test_restart_forgets_the_old_unpack_folder(self):
+        script = updater_script(Path('C:/stage'), Path('C:/game'), 42)
+        self.assertIn('function Start-Clean', script)
+        self.assertIn("Remove-Item -Path \"Env:$name\"", script)
+        self.assertIn('_PYI_APPLICATION_HOME_DIR', script)
+        self.assertIn("$env:PYINSTALLER_RESET_ENVIRONMENT = '1'", script)
+        self.assertEqual(script.count('Start-Process'), 1)
 
 
 class ExtractTests(unittest.TestCase):
