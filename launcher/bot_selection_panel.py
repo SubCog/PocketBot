@@ -176,6 +176,13 @@ class BotSelectionPanel(ttk.Frame):
     def q2_defaults(self) -> bool:
         return self.scope_var.get() == SCOPE_Q2_DEFAULTS
 
+    def begin_loading(self, text: str = 'Loading…') -> None:
+        """Cover the model list while installed skins are still being read."""
+        self.model_picker.begin_loading(text)
+
+    def end_loading(self) -> None:
+        self.model_picker.end_loading()
+
     def set_scope_choices(self, choices: list[str]):
         self.scope_combo.configure(values=choices)
 
@@ -273,10 +280,17 @@ class BotSelectionPanel(ttk.Frame):
         self._publish()
 
     def _scan_for_add(self):
-        self._on_scan_skins()
         dialog = getattr(self, '_add_dialog', None)
         if dialog is not None and dialog.window.winfo_exists():
-            dialog.set_skins(self._installed_skins)
+            dialog.models.begin_loading('Loading skins…')
+
+        def finished():
+            current = getattr(self, '_add_dialog', None)
+            if current is not None and current.window.winfo_exists():
+                current.models.end_loading()
+                current.set_skins(self._installed_skins)
+
+        self._on_scan_skins(finished)
 
     def set_icon(self, photo=None, text: str = 'No\nicon'):
         self._icon_photo = photo

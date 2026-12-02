@@ -1323,7 +1323,7 @@ class ChallengeCampaign:
             on_models_changed=lambda _sel: None,
             on_skins_changed=lambda _sel: None,
             on_include_ctf_changed=lambda: None,
-            on_scan_skins=lambda: None,
+            on_scan_skins=lambda done=None: done() if done else None,
             on_preset_save=lambda: None,
             on_preset_save_as=lambda: None,
             on_preset_rename=lambda: None,

@@ -16,11 +16,26 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+splash = Splash(
+    'splash.png',
+    binaries=a.binaries,
+    datas=a.datas,
+    text_pos=(28, 178),
+    text_size=12,
+    text_font='Segoe UI',
+    text_color='#eaf1fb',
+    text_default='Starting PocketBot…',
+    always_on_top=True,
+    center='primary',
+)
+
 exe = EXE(
     pyz,
     a.scripts,
     a.binaries,
     a.datas,
+    splash,
+    splash.binaries,
     [],
     name='PocketBot_Launcher',
     debug=False,

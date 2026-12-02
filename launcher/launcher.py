@@ -46,12 +46,44 @@ def _ensure_stable_runtime() -> None:
     os.execve(sys.executable, [sys.executable, *sys.argv], env)
 
 
+_splash_ready: bool | None = None
+
+
+def _splash_update(text: str) -> bool:
+    """Update the boot splash. It is only present in the packaged launcher."""
+    global _splash_ready
+    if not getattr(sys, 'frozen', False) or _splash_ready is False:
+        return False
+    try:
+        import pyi_splash
+        if not pyi_splash.is_alive():
+            _splash_ready = False
+            return False
+        pyi_splash.update_text(text)
+        _splash_ready = True
+        return True
+    except Exception:
+        _splash_ready = False
+        return False
+
+
+def _splash_close() -> None:
+    if not getattr(sys, 'frozen', False):
+        return
+    try:
+        import pyi_splash
+        if pyi_splash.is_alive():
+            pyi_splash.close()
+    except Exception:
+        pass
+
+
 _ensure_stable_runtime()
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 
-from core import APP_VERSION, Library, LogInterpreter, make_launch_args, make_launch_config, write_launch_files, now_iso, compatible_map_type, effective_map_type, map_family, FAMILY_OPTIONS, map_author, author_menu_entries, author_row_label, author_row_name, lookup_tastyspleen_author, apply_map_default_bots, is_duel_count, describe_route_coverage, active_route_files, backup_active_routes, route_default_players
+from core import APP_VERSION, Library, LogInterpreter, make_launch_args, make_launch_config, write_launch_files, now_iso, compatible_map_type, effective_map_type, map_author, author_row_name, library_menu_entries, library_row_label, LIBRARY_ALL, LIBRARY_CATEGORIES, map_library_category, lookup_tastyspleen_author, apply_map_default_bots, is_duel_count, describe_route_coverage, active_route_files, backup_active_routes, route_default_players
 from balance import (SPECS, BALANCE_KEY_PREFIX, WISH_DEFAULTS, balanced_starters_preset,
                      default_balanced_settings, PROFILES, PROFILE_CLASSIC, START_WEAPONS, profile_cvar,
                      resolved_start_weapon, safe_weapon_roster, BOT_DAMAGE_PAIRS, player_bot_config_key)
@@ -69,6 +101,7 @@ from content_packs import (
     PACKS, ContentPackError, InstallCancelled, download_file, extract_zip,
     format_bytes, install_pak, partial_path,
 )
+from loading_cover import LoadingCover
 from kmquake2_setup import (
     KMQuake2Error, content_length, extract_engine, fetch_latest_build,
     find_kmquake2, remove_obsolete_pk3,
@@ -623,6 +656,9 @@ class ContentPackDialog:
 class Launcher(tk.Tk):
     def __init__(self):
         super().__init__()
+        self._splash_up = _splash_update('Starting PocketBot…')
+        if self._splash_up:
+            self.withdraw()
         self.title(f'PocketBot  ·  {APP_VERSION}')
         self.geometry('1420x850')
         self.minsize(1120, 680)
@@ -645,6 +681,10 @@ class Launcher(tk.Tk):
         self._match_skins: set[str] = set()
         self._match_refreshing = False
         self._match_skins_dirty = True
+        self._skins_scanned = False
+        self._startup_finished = False
+        self._startup_arming = False
+        self._startup_steps = 0
         self._mode = 'pocketbot'
         self._setup_open = False
         self._mode_prompted = set()
@@ -745,7 +785,16 @@ class Launcher(tk.Tk):
         self.vars['balance_profile'] = tk.StringVar()
         self.vars['eraser_dll'] = tk.StringVar()
 
+        self._loading = ttk.Frame(self)
+        self._loading_label = tk.Label(
+            self._loading, text='Loading…', bg=BG, fg=INK, font=('Segoe UI', 10))
+        self._loading_label.pack(side='left', padx=(20, 12), pady=8)
+        self._loading_bar = ttk.Progressbar(
+            self._loading, mode='indeterminate', style='Teal.Horizontal.TProgressbar')
+        self._loading_bar.pack(side='left', fill='x', expand=True, padx=(0, 20), pady=10)
+
         brand = ttk.Frame(self)
+        self._brand = brand
         brand.pack(fill='x', padx=20, pady=(16, 8))
         tk.Label(brand, text='POCKETBOT', bg=BG, fg=TEAL,
                  font=('Segoe UI Semibold', 22)).pack(side='left')
@@ -1018,27 +1067,22 @@ class Launcher(tk.Tk):
                             values=['All maps','Compatible with game type','Unplayed','Favorites','Has route file','Routes elsewhere','No route file'])
         filt.pack(side='left', padx=(8,0))
         filt.bind('<<ComboboxSelected>>', lambda e: self.refresh_maps())
-        self.family_filter_var = tk.StringVar(value='All families')
         author_filters = ttk.Frame(left, style='Panel.TFrame')
         author_filters.pack(fill='x', padx=12, pady=(0,9))
-        self.family_filter = ttk.Combobox(author_filters, textvariable=self.family_filter_var,
-            state='readonly', values=['All families', *FAMILY_OPTIONS], width=25)
-        self.family_filter.pack(side='left',fill='x',expand=True)
-        self.author_filter_var = tk.StringVar(value='All authors')
+        self.author_filter_var = tk.StringVar(value=LIBRARY_ALL)
         self._author_choices: list[str] = []
         self._author_popup: tk.Toplevel | None = None
         self._author_search: ttk.Entry | None = None
         self._author_list: tk.Listbox | None = None
         self._author_anchor: tuple[int, int, int, int] | None = None
         self.author_filter = ttk.Combobox(author_filters, textvariable=self.author_filter_var,
-            state='readonly', values=('All authors',), width=23)
-        self.author_filter.pack(side='left', fill='x', expand=True, padx=(8, 0))
+            state='readonly', values=(LIBRARY_ALL,), width=36)
+        self.author_filter.pack(side='left', fill='x', expand=True)
         for sequence in ('<Button-1>', '<Down>', '<KP_Down>'):
             self.author_filter.bind(sequence, self._toggle_author_menu)
         self.author_filter.bind('<MouseWheel>', lambda _e: 'break')
         self.bind_all('<Button-1>', self._author_global_click, add='+')
         self.bind('<Configure>', self._author_window_moved, add='+')
-        self.family_filter.bind('<<ComboboxSelected>>', lambda e: self.refresh_maps())
         kind_filters = ttk.Frame(left, style='Panel.TFrame')
         kind_filters.pack(fill='x', padx=12, pady=(0, 9))
         self.type_filter_var = tk.StringVar(value='All types')
@@ -1062,8 +1106,8 @@ class Launcher(tk.Tk):
         ttk.Button(route_add, text='Scan maps', command=self.scan).pack(side='right')
         tree_frame = ttk.Frame(left, style='Panel.TFrame')
         tree_frame.pack(fill='both', expand=True, padx=12)
-        self.map_tree = ttk.Treeview(tree_frame, show='headings', selectmode='extended', columns=('map','family','type','players','route','played','star'), height=10)
-        for col, title, width, anchor in [('map','MAP',110,'w'),('family','FAMILY',140,'w'),('type','TYPE',78,'w'),('players','PLAYERS',78,'center'),('route','ROUTES',92,'w'),('played','PLAYS',43,'center'),('star','★',32,'center')]:
+        self.map_tree = ttk.Treeview(tree_frame, show='headings', selectmode='extended', columns=('map','type','players','route','played','star'), height=10)
+        for col, title, width, anchor in [('map','MAP',180,'w'),('type','TYPE',78,'w'),('players','PLAYERS',78,'center'),('route','ROUTES',92,'w'),('played','PLAYS',43,'center'),('star','★',32,'center')]:
             self.map_tree.heading(col, text=title, anchor='w')
             self.map_tree.column(col, width=width, minwidth=30, anchor=anchor, stretch=(col=='map'))
         self.map_tree.tag_configure('even', background=PANEL)
@@ -1074,6 +1118,8 @@ class Launcher(tk.Tk):
         yscroll.pack(side='right', fill='y')
         self.map_tree.bind('<<TreeviewSelect>>', self._select_map)
         self.map_tree.bind('<Double-1>', lambda _e: self.add_selected())
+        self._library_cover = LoadingCover(tree_frame, 'Loading maps…')
+        self._library_cover.show()
         buttons = ttk.Frame(left, style='Panel.TFrame')
         buttons.pack(fill='x', padx=12, pady=12)
         ttk.Button(buttons, text='Add selected →', command=self.add_selected).pack(side='left')
@@ -1138,12 +1184,6 @@ class Launcher(tk.Tk):
               values=['Auto', 'Deathmatch', 'CTF'], state='readonly')
         self.map_type_combo.pack(fill='x', padx=14)
         self.map_type_combo.bind('<<ComboboxSelected>>', lambda _e: self.save_detail())
-        tk.Label(right, text='MAP FAMILY (auto-detected; editable)', bg=PANEL, fg=MUTED).pack(anchor='w', padx=14, pady=(10,3))
-        self.map_family_var = tk.StringVar(value='Auto')
-        self.map_family_combo = ttk.Combobox(right, textvariable=self.map_family_var,
-              values=['Auto', *FAMILY_OPTIONS], state='normal')
-        self.map_family_combo.pack(fill='x', padx=14)
-        self.map_family_combo.bind('<<ComboboxSelected>>', lambda _e: self.save_detail())
         tk.Label(right, text='MAP AUTHOR (detected or manually credited)', bg=PANEL, fg=MUTED).pack(anchor='w',padx=14,pady=(8,3))
         self.author_var = tk.StringVar()
         self.author_entry = ttk.Entry(right,textvariable=self.author_var)
@@ -1314,17 +1354,73 @@ class Launcher(tk.Tk):
         if self._match_skins_dirty:
             self._refresh_match_panel()
 
+    def _show_loading(self, text: str) -> None:
+        self._loading_label.configure(text=text)
+        if not self._loading.winfo_manager():
+            self._loading.pack(fill='x', before=self._brand)
+        self._loading_bar.start(12)
+        _splash_update(text)
+
+    def _hide_loading(self) -> None:
+        self._loading_bar.stop()
+        if self._loading.winfo_manager():
+            self._loading.pack_forget()
+
+    def _reveal_window(self) -> None:
+        """Hand off from the boot splash to the real window."""
+        self.deiconify()
+        self.lift()
+        self.update_idletasks()
+        _splash_close()
+        self._splash_up = False
+
     def _deferred_startup(self):
-        """Run after the first paint so open feels responsive."""
+        """Show the window with spinners, then read campaign files and the map library."""
+        self._show_loading('Loading…')
         self._sync_gear_summaries()
+        self._reveal_window()
         self._offer_kmquake2()
-        if self.vars['exe'].get():
-            if hasattr(self, 'pocketbot_tab'):
-                self.pocketbot_tab.ensure_ready()
-                self.pocketbot_tab.mod_var.set('pocketbot')
-            self.scan()
-        elif self._match_skins_dirty and self._bots_tab_visible():
-            self._refresh_match_panel()
+        exe_ok = bool(self.vars['exe'].get().strip())
+        self._startup_arming = True
+        self._startup_steps = 0
+        if hasattr(self, 'pocketbot_tab'):
+            self.pocketbot_tab.mod_var.set('pocketbot')
+            if exe_ok:
+                self._startup_steps += 1
+                self.pocketbot_tab.ensure_ready(on_done=self._startup_step_done)
+            else:
+                self.pocketbot_tab.release_loading()
+        if exe_ok:
+            self._startup_steps += 1
+            self.scan(background=True, on_done=self._startup_step_done)
+        else:
+            self._hide_library_loading()
+            if hasattr(self, 'match_panel'):
+                self.match_panel.end_loading()
+        self._startup_arming = False
+        if self._startup_steps <= 0:
+            self._finish_startup()
+
+    def _startup_step_done(self) -> None:
+        self._startup_steps -= 1
+        if not self._startup_arming and self._startup_steps <= 0:
+            self._finish_startup()
+
+    def _show_library_loading(self) -> None:
+        cover = getattr(self, '_library_cover', None)
+        if cover is not None:
+            cover.show('Loading maps…')
+
+    def _hide_library_loading(self) -> None:
+        cover = getattr(self, '_library_cover', None)
+        if cover is not None:
+            cover.hide()
+
+    def _finish_startup(self) -> None:
+        if self._startup_finished:
+            return
+        self._startup_finished = True
+        self._hide_loading()
         # Auto-open setup if the active mode is incomplete.
         self._ensure_mode_ready(self._mode)
         self._offer_update()
@@ -1414,6 +1510,7 @@ class Launcher(tk.Tk):
             self.installed_skins = list_installed_skins(root, mod)
         except OSError:
             self.installed_skins = []
+        self._skins_scanned = True
         self._match_skins_dirty = True
         if self._bots_tab_visible():
             self._refresh_match_panel()
@@ -1450,6 +1547,8 @@ class Launcher(tk.Tk):
         finally:
             self._match_refreshing = False
         self._match_skins_dirty = False
+        if self._skins_scanned and hasattr(self, 'match_panel'):
+            self.match_panel.end_loading()
 
     def _update_match_summary(self):
         if not hasattr(self, 'match_panel'):
@@ -1578,13 +1677,40 @@ class Launcher(tk.Tk):
         bot = self.match_bots[idxs[0]]
         self.match_panel.set_icon(None, text=bot.skin.replace('/', '\n'))
 
-    def _match_scan_skins(self):
+    def _match_scan_skins(self, on_done=None):
         exe = Path(self.vars['exe'].get().strip())
-        mod = self.vars['mod'].get().strip()
+        mod = self.vars['mod'].get().strip() or 'pocketbot'
         if not exe.is_file():
             messagebox.showinfo('Scan skins', 'Set the game executable under Setup first.')
+            if on_done:
+                on_done()
             return
-        self._refresh_installed_bots(exe.parent, mod)
+        self.match_panel.begin_loading('Loading skins…')
+        root = exe.parent
+
+        def work():
+            error = None
+            skins: list[str] = []
+            try:
+                skins = list_installed_skins(root, mod)
+            except OSError as exc:
+                error = str(exc)
+            self.after(0, lambda s=skins, e=error: self._apply_match_skins(s, e, on_done))
+
+        threading.Thread(target=work, name='pocketbot-match-skins', daemon=True).start()
+
+    def _apply_match_skins(self, skins: list[str], error: str | None, on_done=None):
+        self.installed_skins = skins
+        self._skins_scanned = True
+        self._match_skins_dirty = True
+        self._refresh_match_panel()
+        if hasattr(self, 'match_panel'):
+            self.match_panel._installed_skins = list(self.installed_skins)
+        if on_done:
+            on_done()
+        if error:
+            messagebox.showerror('Scan skins', error)
+            return
         self.status(f'{len(self.installed_skins)} skins found.')
 
     def _bots_for_skins(self, skins: list[str]) -> list[Bot]:
@@ -1735,6 +1861,7 @@ class Launcher(tk.Tk):
                   'Select all on the models and skins, then Save as, to keep that pool. '
                   'Number of bots is under Match & Server.'),
         )
+        self.match_panel.begin_loading('Loading skins…')
         self.match_panel.pack(fill='both', expand=True, padx=8, pady=(0, 8))
 
     def _game_settings_layout(self):
@@ -2571,35 +2698,73 @@ class Launcher(tk.Tk):
         if not rec.route_files: area.insert('end', 'No matching routes found. Click + Route folder to include other collections.\n')
         area.configure(state='disabled')
 
-    def scan(self):
+    def scan(self, *, background: bool = False, on_done=None):
         self.save_detail(silent=True)
         exe = Path(self.vars['exe'].get().strip())
         if not exe.is_file():
             self.status('Choose a valid Quake II executable. No game files have been modified.')
+            self._hide_library_loading()
+            if on_done:
+                on_done()
             return
         root = exe.parent
         mod = 'pocketbot'
         self.vars['mod'].set(mod)
         if not (root / mod).is_dir():
+            self._hide_library_loading()
             messagebox.showwarning('Missing mod folder', 'The pocketbot folder must sit beside the Quake II executable.')
+            if on_done:
+                on_done()
             return
         try:
             extra = [Path(s.strip()) for s in self.vars['route_extra_paths'].get().split(';') if s.strip()]
-            self.records = self.lib.scan(root, mod, extra_dirs=extra)
-        except OSError as e:
-            messagebox.showerror('Scan failed', str(e)); return
+        except (AttributeError, tk.TclError):
+            extra = []
+        self._show_library_loading()
+        if not background:
+            try:
+                self.update_idletasks()
+            except tk.TclError:
+                pass
+
+        def finish(records, error):
+            try:
+                if error is not None:
+                    messagebox.showerror('Scan failed', str(error))
+                else:
+                    self._apply_scanned_records(records, root, mod)
+            finally:
+                self._hide_library_loading()
+                if on_done:
+                    on_done()
+
+        if background:
+            def work():
+                try:
+                    records = self.lib.scan(root, mod, extra_dirs=extra)
+                except OSError as exc:
+                    self.after(0, lambda exc=exc: finish(None, exc))
+                    return
+                self.after(0, lambda records=records: finish(records, None))
+            threading.Thread(target=work, name='pocketbot-scan', daemon=True).start()
+            return
+        try:
+            records = self.lib.scan(root, mod, extra_dirs=extra)
+        except OSError as exc:
+            finish(None, exc)
+            return
+        finish(records, None)
+
+    def _apply_scanned_records(self, records, root, mod):
+        self.records = records
         self.save_settings()
         self.refresh_maps()
         self.refresh_queue()
-        families = sorted({map_family(r.name, self.lib.record(r.name).family_override) for r in self.records})
-        self.family_filter['values'] = ['All families', *families]
         self._refresh_authors()
         self._refresh_installed_bots(root, mod)
         if hasattr(self, 'pocketbot_tab'):
             self.pocketbot_tab.mod_var.set('pocketbot')
             self.pocketbot_tab.refresh_mod_choices(reload_files=False)
-        if self.family_filter_var.get() not in self.family_filter['values']:
-            self.family_filter_var.set('All families')
         self._refresh_player_filter()
         active = sum(bool(r.route_active_files) for r in self.records)
         any_routes = sum(bool(r.route_files) for r in self.records)
@@ -2611,10 +2776,14 @@ class Launcher(tk.Tk):
         authors = sorted({map_author(self.lib.record(r.name)) for r in self.records
                           if map_author(self.lib.record(r.name)) != 'Unknown'}, key=str.casefold)
         self._author_choices = authors
-        current = author_row_name(self.author_filter_var.get().strip()) or 'All authors'
-        if current.casefold() != 'all authors' and not any(current.casefold() == name.casefold() for name in authors):
-            current = 'All authors'
-        shown = current if current == 'All authors' else author_row_label(current, self._author_is_favorite(current))
+        current = author_row_name(self.author_filter_var.get().strip()) or LIBRARY_ALL
+        if current.casefold() == 'all authors':
+            current = LIBRARY_ALL
+        known = {LIBRARY_ALL.casefold(), *(label.casefold() for label in LIBRARY_CATEGORIES)}
+        known.update(name.casefold() for name in authors)
+        if current.casefold() not in known:
+            current = LIBRARY_ALL
+        shown = library_row_label(current, self._author_is_favorite(current))
         self.author_filter_var.set(shown)
         self.author_filter.configure(values=(shown,))
         if self._author_popup is not None and self._author_popup.winfo_exists():
@@ -2638,7 +2807,7 @@ class Launcher(tk.Tk):
         inner.pack(fill='both', expand=True, padx=1, pady=1)
         search = search_entry(inner, style='SearchHint.TEntry')
         search.pack(fill='x', padx=6, pady=(6, 4))
-        search.insert(0, 'Search authors')
+        search.insert(0, 'Search categories or authors')
         self._author_search = search
         self._author_search_hint = True
         holder = tk.Frame(inner, bg=PANEL)
@@ -2686,16 +2855,16 @@ class Launcher(tk.Tk):
         search = self._author_search
         if rows is None or search is None:
             return
-        items = author_menu_entries(self._author_choices, self._author_query(), self._favorite_authors())
+        items = library_menu_entries(self._author_choices, self._author_query(), self._favorite_authors())
         rows.delete(0, 'end')
         if not items:
-            rows.insert('end', 'No matching authors')
+            rows.insert('end', 'No matching categories or authors')
             rows.itemconfigure('end', fg=MUTED)
             return
         for item in items:
-            rows.insert('end', author_row_label(item, self._author_is_favorite(item)))
+            rows.insert('end', library_row_label(item, self._author_is_favorite(item)))
             rows.itemconfigure('end', fg=YELLOW if self._author_is_favorite(item) else INK)
-        current = author_row_name(self.author_filter_var.get().strip()) or 'All authors'
+        current = author_row_name(self.author_filter_var.get().strip()) or LIBRARY_ALL
         index = next((i for i, name in enumerate(items) if name.casefold() == current.casefold()), 0)
         rows.selection_clear(0, 'end')
         rows.selection_set(index)
@@ -2726,13 +2895,13 @@ class Launcher(tk.Tk):
         search = self._author_search
         if search is not None and not self._author_search_hint and not search.get():
             self._author_search_hint = True
-            search.insert(0, 'Search authors')
+            search.insert(0, 'Search categories or authors')
             search.configure(style='SearchHint.TEntry')
         self._fill_author_menu()
 
     def _author_move(self, delta: int):
         rows = self._author_list
-        if rows is None or rows.size() == 0 or rows.get(0) == 'No matching authors':
+        if rows is None or rows.size() == 0 or rows.get(0) == 'No matching categories or authors':
             return 'break'
         current = rows.curselection()
         index = 0 if not current else max(0, min(rows.size() - 1, current[0] + delta))
@@ -2771,9 +2940,9 @@ class Launcher(tk.Tk):
             return 'break'
         current = rows.curselection()
         value = author_row_name(rows.get(current[0] if current else 0))
-        if value == 'No matching authors':
+        if value == 'No matching categories or authors':
             return 'break'
-        shown = author_row_label(value, self._author_is_favorite(value))
+        shown = library_row_label(value, self._author_is_favorite(value))
         self.author_filter.configure(values=(shown,))
         self.author_filter_var.set(shown)
         self._close_author_menu()
@@ -2797,7 +2966,7 @@ class Launcher(tk.Tk):
         if not box or event.y < box[1] or event.y > box[1] + box[3]:
             return 'break'
         name = author_row_name(rows.get(index))
-        if name in ('', 'All authors', 'No matching authors'):
+        if name in ('', LIBRARY_ALL, 'All authors', *LIBRARY_CATEGORIES, 'No matching categories or authors'):
             return 'break'
         needle = name.casefold()
         kept = [saved for saved in self._favorite_authors() if saved.casefold() != needle]
@@ -2807,7 +2976,7 @@ class Launcher(tk.Tk):
         self.lib.save()
         selected = author_row_name(self.author_filter_var.get().strip())
         if selected.casefold() == needle:
-            shown = author_row_label(selected, self._author_is_favorite(selected))
+            shown = library_row_label(selected, self._author_is_favorite(selected))
             self.author_filter_var.set(shown)
             self.author_filter.configure(values=(shown,))
         self._fill_author_menu()
@@ -2883,8 +3052,13 @@ class Launcher(tk.Tk):
             r = self.lib.record(existing.name)
             if query and not any(query in s.lower() for s in (r.name, r.notes, map_author(r))): continue
             selected_author = author_row_name(self.author_filter_var.get().strip())
-            if selected_author and selected_author.casefold() != 'all authors' and map_author(r).casefold() != selected_author.casefold():
-                continue
+            if selected_author and selected_author.casefold() not in ('all authors', LIBRARY_ALL.casefold()):
+                category = next((label for label in LIBRARY_CATEGORIES if label.casefold() == selected_author.casefold()), '')
+                if category:
+                    if map_library_category(r.name) != category:
+                        continue
+                elif map_author(r).casefold() != selected_author.casefold():
+                    continue
             if filt == 'Compatible with game type' and not compatible_map_type(r, self.vars['game_type'].get()): continue
             if filt == 'Unplayed' and r.played_count: continue
             if filt == 'Favorites' and not r.favorite: continue
@@ -2892,9 +3066,6 @@ class Launcher(tk.Tk):
             if filt == 'Routes elsewhere' and (not r.route_files or r.route_active_files): continue
             if filt == 'No route file' and r.route_files: continue
             if r.obsolete and not r.keep_version and not self.show_obsolete_var.get():
-                continue
-            selected_family = self.family_filter_var.get()
-            if selected_family != 'All families' and map_family(r.name, r.family_override) != selected_family:
                 continue
             selected_type = self.type_filter_var.get()
             if selected_type not in ('', 'All types') and effective_map_type(r) != selected_type:
@@ -2928,7 +3099,7 @@ class Launcher(tk.Tk):
             route = ('In active mod' if r.route_active_files else
                      'Elsewhere' if r.route_files else 'Missing')
             players = f'{r.default_players} duel' if is_duel_count(r.default_players) else (str(r.default_players) if r.default_players else '')
-            self.map_tree.insert('', 'end', iid=r.name, values=(r.name,map_family(r.name,r.family_override),effective_map_type(r),players,route,r.played_count,'★' if r.favorite else ''), tags=('even' if index % 2 == 0 else 'odd',))
+            self.map_tree.insert('', 'end', iid=r.name, values=(r.name,effective_map_type(r),players,route,r.played_count,'★' if r.favorite else ''), tags=('even' if index % 2 == 0 else 'odd',))
         if self.detail_source != 'queue' and chosen and self.map_tree.exists(chosen):
             self._ignore_select = True
             try:
@@ -3088,7 +3259,6 @@ class Launcher(tk.Tk):
         self.favorite_button.configure(text='★  Favorited' if r.favorite else '☆  Favorite')
         self.route_score.configure(text=describe_route_coverage(r.route_files, r.route_active_files))
         self.map_type_var.set(r.mode_override)
-        self.map_family_var.set(r.family_override)
         self.author_var.set(map_author(r) if map_author(r) != 'Unknown' else '')
         self.author_source_label.configure(text=('Found in: '+r.author_source[:135]) if r.author_source else 'No explicit map credit found; you may enter one.')
         self.rating_var.set(level_rating_label(r.rating))
@@ -3185,16 +3355,12 @@ class Launcher(tk.Tk):
             r.notes = self.notes.get('1.0', tk.END).strip()
             selected_mode = self.map_type_var.get()
             r.mode_override = selected_mode if selected_mode in ('Auto','Deathmatch','CTF') else 'Auto'
-            custom_family = self.map_family_var.get().strip()
-            r.family_override = custom_family[:70] if custom_family and custom_family != 'Auto' else 'Auto'
             manual_author = self.author_var.get().strip()[:100]
             r.author_override = manual_author if manual_author and manual_author != r.author else 'Auto'
             r.rating = level_rating_value(self.rating_var.get())
             self.lib.update(r)
             self.lib.save()
             if not silent:
-                found_families = sorted({map_family(rec.name, self.lib.record(rec.name).family_override) for rec in self.records})
-                self.family_filter['values'] = ['All families', *found_families]
                 self._refresh_authors()
                 self.status(f'Updated {r.name}.')
                 self.refresh_maps()

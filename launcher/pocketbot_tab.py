@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, filedialog, messagebox, simpledialog
@@ -18,6 +19,7 @@ from bot_roster import (
     coerce_skin_list,
 )
 from bot_selection_panel import BotSelectionPanel
+from loading_cover import LoadingCover
 from loadouts_cfg import (
     LoadoutDocument, LoadoutItem, parse_loadouts, write_loadouts, safe_map_token,
     LOADOUT_WEAPONS, LOADOUT_AMMO, LOADOUT_ARMOR, WEAPON_AMMO,
@@ -56,6 +58,20 @@ MAX_SAVED_ROLE_SKINS = 256
 MAX_COMPANIONS_STORED = 400
 
 
+def read_mod_files(game_root: Path, mod: str) -> tuple[LoadoutDocument, set[str], list[str]]:
+    """Read loadouts, rescue marks, and installed skins. No Tk calls."""
+    doc = LoadoutDocument()
+    cfg = game_root / mod / 'loadouts.cfg'
+    if cfg.is_file():
+        doc = parse_loadouts(cfg.read_text(encoding='utf-8', errors='replace'))
+    rescue: set[str] = set()
+    maps = doc.all_maps()
+    if maps:
+        rescue = {name.casefold() for name in find_rescue_maps(game_root, mod, maps)}
+    skins = list_installed_skins(game_root, mod)
+    return doc, rescue, skins
+
+
 def is_ctf_skin(skin: str) -> bool:
     """True for team CTF skins (ctf_r / ctf_b / *ctf*)."""
     tail = str(skin).partition('/')[2] or str(skin)
@@ -88,6 +104,11 @@ class PocketBotTab:
         self._selected_map = ''
         self._icon_photo = None
         self._ready = False
+        self._files_loading = False
+        self._load_gen = 0
+        self._skin_gen = 0
+        self._skin_done = None
+        self._file_callbacks: list = []
         self._save_prefs_after = None
         self._campaign_watch = None  # freeplay map-clear progress watch
         scope = normalize_scope_label(self.data_dir, self.prefs.get('companion_scope'), 'squad')
@@ -108,6 +129,9 @@ class PocketBotTab:
         for role in ('squad', 'rescue', 'enemy'):
             self._update_role_visibility(role)
             self._refresh_role(role)
+            panel = self.panels.get(role)
+            if panel is not None:
+                panel.begin_loading('Loading skins…')
         if self._prefs_trimmed:
             try:
                 self.app.status(
@@ -116,12 +140,38 @@ class PocketBotTab:
             except Exception:
                 pass
 
-    def ensure_ready(self):
-        """Finish expensive mod/skin discovery after first paint."""
+    def ensure_ready(self, on_done=None):
+        """Read campaign maps and skins once the game path is known.
+
+        Opening on Campaign Coop calls this while the window is still being
+        built, before saved settings restore the game executable. Marking that
+        attempt done left the campaign map list empty. The maps box keeps its
+        spinner until a later call actually reads loadouts.cfg.
+        """
         if self._ready:
+            if on_done:
+                on_done()
             return
-        self._ready = True
-        self.refresh_mod_choices(reload_files=True)
+        if self._files_loading:
+            if on_done:
+                self._file_callbacks.append(on_done)
+            return
+        exe = self.app.vars.get('exe')
+        if exe is None or not Path(exe.get().strip()).is_file():
+            if on_done:
+                on_done()
+            return
+        if on_done:
+            self._file_callbacks.append(on_done)
+        self._start_file_load()
+
+    def release_loading(self):
+        """Drop the spinners when there is no game folder to read."""
+        if self._files_loading:
+            return
+        self._maps_cover.hide()
+        for panel in self.panels.values():
+            panel.end_loading()
 
     def _build(self):
         self._init_vars()
@@ -297,9 +347,13 @@ class PocketBotTab:
                  font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(0, 4))
         tk.Label(maps_panel, text='★ chapter start (carry 0)   † has rescuable soldiers',
                  bg=PANEL, fg=MUTED).pack(anchor='w', padx=12, pady=(0, 6))
-        self.map_tree = ttk.Treeview(maps_panel, show='tree', selectmode='browse', height=18)
-        self.map_tree.pack(fill='both', expand=True, padx=10, pady=(0, 10))
+        tree_host = ttk.Frame(maps_panel, style='Panel.TFrame')
+        tree_host.pack(fill='both', expand=True, padx=10, pady=(0, 10))
+        self.map_tree = ttk.Treeview(tree_host, show='tree', selectmode='browse', height=18)
+        self.map_tree.pack(fill='both', expand=True)
         self.map_tree.bind('<<TreeviewSelect>>', self._on_map_select)
+        self._maps_cover = LoadingCover(tree_host, 'Loading maps…')
+        self._maps_cover.show()
 
         lo_panel = ttk.Frame(body, style='Panel.TFrame')
         lo_panel.grid(row=0, column=1, sticky='nsew', padx=(0, 10))
@@ -725,22 +779,87 @@ class PocketBotTab:
     def refresh_mod_choices(self, *, reload_files: bool = True):
         self.mod_var.set('pocketbot')
         if reload_files:
-            self.reload_loadouts()
-            self.scan_skins()
+            self._ready = False
+            self._start_file_load()
 
     def reload_loadouts(self):
-        path = self.mod_dir()
-        if path and (path / 'loadouts.cfg').is_file():
-            try:
-                self.loadouts = parse_loadouts((path / 'loadouts.cfg').read_text(encoding='utf-8', errors='replace'))
-            except OSError as exc:
-                messagebox.showerror('Loadouts', str(exc))
-                return
-        else:
+        """Re-read loadouts.cfg. The maps box spins until the list is ready."""
+        self._ready = False
+        self._start_file_load()
+
+    def _start_file_load(self):
+        exe = Path(self.app.vars['exe'].get().strip())
+        mod = self.mod_var.get().strip() or 'pocketbot'
+        if not exe.is_file():
             self.loadouts = LoadoutDocument()
-        self._refresh_rescue_flags()
+            self.rescue_maps = set()
+            self._load_global_enemy_kit()
+            self._rebuild_map_tree()
+            self.release_loading()
+            self._fire_file_callbacks()
+            return
+        self._load_gen += 1
+        self._skin_gen += 1
+        gen = self._load_gen
+        skin_gen = self._skin_gen
+        self._files_loading = True
+        self._maps_cover.show('Loading maps…')
+        for panel in self.panels.values():
+            panel.begin_loading('Loading skins…')
+        root = exe.parent
+
+        def work():
+            error = None
+            doc = LoadoutDocument()
+            rescue: set[str] = set()
+            skins: list[str] = []
+            try:
+                doc, rescue, skins = read_mod_files(root, mod)
+            except OSError as exc:
+                error = str(exc)
+            self.app.after(
+                0,
+                lambda g=gen, sg=skin_gen, d=doc, r=rescue, s=skins, e=error:
+                    self._finish_file_load(g, sg, d, r, s, e),
+            )
+
+        threading.Thread(target=work, name='pocketbot-files', daemon=True).start()
+
+    def _finish_file_load(self, gen, skin_gen, doc, rescue, skins, error):
+        if gen != self._load_gen:
+            return
+        self._files_loading = False
+        if error:
+            messagebox.showerror('Loadouts', error)
+            self._maps_cover.hide()
+            for panel in self.panels.values():
+                panel.end_loading()
+            self._fire_file_callbacks()
+            return
+        self.loadouts = doc
+        self.rescue_maps = rescue
         self._load_global_enemy_kit()
         self._rebuild_map_tree()
+        self._maps_cover.hide()
+        self._ready = True
+        if skin_gen == self._skin_gen:
+            self.installed_skins = skins
+            self._apply_installed_skins()
+            for panel in self.panels.values():
+                panel.end_loading()
+            self._publish_skins(skins)
+            done = self._skin_done
+            self._skin_done = None
+            if done:
+                done()
+        self._fire_file_callbacks()
+
+    def _fire_file_callbacks(self):
+        callbacks = self._file_callbacks
+        self._file_callbacks = []
+        for callback in callbacks:
+            if callback:
+                callback()
 
     def _refresh_rescue_flags(self):
         exe = Path(self.app.vars['exe'].get().strip())
@@ -1316,16 +1435,62 @@ class PocketBotTab:
             return [i for i, bot in enumerate(self.companions) if bot.model.casefold() in wanted]
         return []
 
-    def scan_skins(self):
+    def scan_skins(self, on_done=None):
+        """Re-read installed skins. Model lists spin until that read finishes."""
+        self._skin_done = on_done
         exe = Path(self.app.vars['exe'].get().strip())
         mod = self.mod_var.get().strip() or 'pocketbot'
         if not exe.is_file():
             self.installed_skins = []
-        else:
+            self._apply_installed_skins()
+            for panel in self.panels.values():
+                panel.end_loading()
+            done = self._skin_done
+            self._skin_done = None
+            if done:
+                done()
+            return
+        self._skin_gen += 1
+        gen = self._skin_gen
+        for panel in self.panels.values():
+            panel.begin_loading('Loading skins…')
+        root = exe.parent
+
+        def work():
+            error = None
+            skins: list[str] = []
             try:
-                self.installed_skins = list_installed_skins(exe.parent, mod)
-            except OSError:
-                self.installed_skins = []
+                skins = list_installed_skins(root, mod)
+            except OSError as exc:
+                error = str(exc)
+            self.app.after(0, lambda g=gen, s=skins, e=error: self._finish_skin_load(g, s, e))
+
+        threading.Thread(target=work, name='pocketbot-skins', daemon=True).start()
+
+    def _finish_skin_load(self, gen, skins, error):
+        if gen != self._skin_gen:
+            return
+        if error:
+            messagebox.showerror('Scan skins', error)
+        self.installed_skins = skins
+        self._apply_installed_skins()
+        for panel in self.panels.values():
+            panel.end_loading()
+        self._publish_skins(skins)
+        done = self._skin_done
+        self._skin_done = None
+        if done:
+            done()
+
+    def _publish_skins(self, skins: list[str]):
+        app = self.app
+        app.installed_skins = list(skins)
+        app._skins_scanned = True
+        app._match_skins_dirty = True
+        if app._bots_tab_visible():
+            app._refresh_match_panel()
+
+    def _apply_installed_skins(self):
         models = self._available_models()
         stock = {m for m in models if m.casefold() in {s.casefold() for s in STOCK}}
         for role in ('squad', 'rescue', 'enemy'):

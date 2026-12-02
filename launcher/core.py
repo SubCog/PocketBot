@@ -31,7 +31,7 @@ def release_version() -> str:
     except OSError:
         text = ""
     line = text.strip().splitlines()[0].strip() if text.strip() else ""
-    return line or "0.7.5"
+    return line or "0.7.6"
 
 
 APP_VERSION = release_version()
@@ -168,6 +168,44 @@ def author_menu_entries(names: list[str], query: str, favorites: Optional[list[s
     if query.strip():
         return ordered
     return ['All authors', *ordered]
+
+
+# Map-library groups that sit above author names. Stock deathmatch is the
+# id maps q2dm1–q2dm8. 64-player maps use the same names with a 64 suffix,
+# such as base64 and city64.
+LIBRARY_ALL = 'All maps'
+LIBRARY_CATEGORIES = (
+    'Stock Q2 deathmatch',
+    '64-player',
+)
+_STOCK_DM_MAPS = frozenset(f'q2dm{i}' for i in range(1, 9))
+
+
+def map_library_category(name: str) -> str | None:
+    """Category for the map library menu, or None when the map is ungrouped."""
+    n = str(name).lower()
+    if n in _STOCK_DM_MAPS:
+        return 'Stock Q2 deathmatch'
+    if n.endswith('64'):
+        return '64-player'
+    return None
+
+
+def library_menu_entries(names: list[str], query: str, favorites: Optional[list[str]] = None) -> list[str]:
+    """Categories first, then authors. 'All maps' stays until a search is typed."""
+    needle = query.strip().casefold()
+    categories = [label for label in LIBRARY_CATEGORIES if not needle or needle in label.casefold()]
+    authors = [name for name in author_menu_entries(names, query, favorites) if name != 'All authors']
+    if needle:
+        return [*categories, *authors]
+    return [LIBRARY_ALL, *categories, *authors]
+
+
+def library_row_label(name: str, favorite: bool) -> str:
+    """Categories and the All maps row have no favorite star."""
+    if name in {LIBRARY_ALL, *LIBRARY_CATEGORIES}:
+        return name
+    return author_row_label(name, favorite)
 
 
 def author_row_label(name: str, favorite: bool) -> str:
