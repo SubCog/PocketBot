@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+import errno
 import io
 import json
 import os
@@ -15,6 +16,8 @@ import random
 import shutil
 import struct
 import sys
+import threading
+import time
 import zipfile
 
 from balance import balance_config_lines
@@ -31,7 +34,7 @@ def release_version() -> str:
     except OSError:
         text = ""
     line = text.strip().splitlines()[0].strip() if text.strip() else ""
-    return line or "0.7.6"
+    return line or "0.7.7"
 
 
 APP_VERSION = release_version()
@@ -701,10 +704,36 @@ def compatible_map_type(rec: MapRecord, game_type: str) -> bool:
     return True
 
 
+def replace_file(src: Path, dst: Path, attempts: int = 8) -> None:
+    """Replace dst with src.
+
+    Windows often returns sharing-violation (WinError 32) for a moment after
+    a multi-megabyte write, while the previous file is still open. Wait and
+    try the rename again.
+    """
+    delay = 0.05
+    last: OSError | None = None
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as exc:
+            last = exc
+            sharing = getattr(exc, 'winerror', None) in (5, 32) or exc.errno in (
+                errno.EACCES, errno.EPERM, errno.EBUSY)
+            if not sharing or attempt + 1 == attempts:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.4)
+    if last is not None:
+        raise last
+
+
 class Library:
     def __init__(self, state_path: Path):
         self.state_path = Path(state_path)
         self.state: dict = {}
+        self._save_lock = threading.Lock()
         self.load()
 
     def load(self) -> None:
@@ -721,10 +750,16 @@ class Library:
                 self.state[key] = fallback
 
     def save(self) -> None:
-        self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.state_path.with_suffix(".tmp")
-        temp.write_text(json.dumps(self.state, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(temp, self.state_path)
+        payload = json.dumps(self.state, indent=2, ensure_ascii=False)
+        with self._save_lock:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            temp = self.state_path.with_suffix(".tmp")
+            temp.write_text(payload, encoding="utf-8")
+            try:
+                replace_file(temp, self.state_path)
+            except OSError:
+                temp.unlink(missing_ok=True)
+                raise
 
     def record(self, name: str) -> MapRecord:
         name = safe_map_name(name)
