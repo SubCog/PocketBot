@@ -66,6 +66,9 @@ from kmquake2_setup import (
     KMQuake2Error, content_length, extract_engine, fetch_latest_build,
     find_kmquake2, remove_obsolete_pk3,
 )
+from launcher_update import (
+    UpdateDialog, fetch_latest, recent_update_problem, should_offer,
+)
 from pocketbot_launch import build_spawn_roster
 from pocketbot_tab import PocketBotTab
 from search_field import install_search_styles, search_entry
@@ -101,12 +104,6 @@ def level_rating_value(label):
             return number
     return 0
 
-# Eraser Setup → VERSION combobox (index ↔ eraser_dll + balance profile).
-VERSION_CLASSIC = '0.47b — Classic Eraser Ultra'
-VERSION_048 = '0.48 — KMQuake2 adaptation'
-VERSION_POCKETBOT_MATCH = 'PocketBot DLL — match mode'
-VERSION_CHOICES = (VERSION_POCKETBOT_MATCH, VERSION_048, VERSION_CLASSIC)
-ERASER_DLL_ULTRA = 'ultra'
 ERASER_DLL_POCKETBOT_MATCH = 'pocketbot_match'
 
 DEFAULTS = {
@@ -745,7 +742,7 @@ class Launcher(tk.Tk):
         brand.pack(fill='x', padx=20, pady=(16, 8))
         tk.Label(brand, text='POCKETBOT', bg=BG, fg=TEAL,
                  font=('Segoe UI Semibold', 22)).pack(side='left')
-        tk.Label(brand, text='Powered by Eraser Ultra', bg=BG, fg=MUTED,
+        tk.Label(brand, text='Based on Eraser Ultra', bg=BG, fg=MUTED,
                  font=('Segoe UI', 11)).pack(side='left', padx=(12, 0), pady=(8, 0))
         self.summary_label = ttk.Label(brand, text='', style='Muted.TLabel')
         self.summary_label.pack(side='right')
@@ -810,13 +807,7 @@ class Launcher(tk.Tk):
         ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
         ttk.Entry(row, textvariable=self.vars['exe'], width=42).pack(side='left', padx=(8, 6), fill='x', expand=True)
         ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(0, 14))
-        ttk.Label(row, text='VERSION', style='PanelMuted.TLabel').pack(side='left')
-        self.version_choice = ttk.Combobox(
-            row, width=32, state='readonly', values=list(VERSION_CHOICES))
-        self.version_choice.set(VERSION_POCKETBOT_MATCH)
-        self.version_choice.pack(side='left', padx=(8, 14))
-        self.version_choice.bind('<<ComboboxSelected>>', self._on_version_choice)
-        ttk.Button(row, text='Scan maps', command=self.scan).pack(side='left')
+        ttk.Button(row, text='Check for updates', command=self._check_for_updates).pack(side='left')
         tk.Label(
             gear,
             text='Arena loads the pocketbot folder beside the engine. '
@@ -963,20 +954,9 @@ class Launcher(tk.Tk):
         exe_name = exe.name if exe and str(exe) else 'no exe'
         mod = self.vars['mod'].get().strip() if self.vars.get('mod') else ''
         if 'eraser' in self.gear_summaries:
-            ver = 'PocketBot match'
-            dll = self.vars['eraser_dll'].get() if self.vars.get('eraser_dll') else ERASER_DLL_POCKETBOT_MATCH
-            if dll and dll != ERASER_DLL_POCKETBOT_MATCH:
-                from balance import PROFILE_048
-                profile = self.vars['balance_profile'].get() if self.vars.get('balance_profile') else ''
-                ver = '0.48' if profile == PROFILE_048 else '0.47b'
-            launch_mod = mod
-            try:
-                if self.vars.get('eraser_dll') and self.vars['eraser_dll'].get() == ERASER_DLL_POCKETBOT_MATCH:
-                    launch_mod = self._pocketbot_match_mod_name() or mod
-            except Exception:
-                pass
+            launch_mod = self._pocketbot_match_mod_name() or mod
             self.gear_summaries['eraser'].configure(
-                text=f'{exe_name}  ·  {launch_mod or "no mod"}  ·  {ver}')
+                text=f'{exe_name}  ·  {launch_mod or "no mod"}')
         if 'pocketbot' in self.gear_summaries:
             pb_mod = ''
             if hasattr(self, 'pocketbot_tab'):
@@ -1096,6 +1076,7 @@ class Launcher(tk.Tk):
         self.vars['route_extra_paths'] = tk.StringVar()
         ttk.Button(route_add,text='Route folders…',command=self._manage_route_folders).pack(side='left')
         ttk.Label(route_add,text='Includes mod folders and Yamagi user data',style='PanelMuted.TLabel').pack(side='left',padx=8)
+        ttk.Button(route_add, text='Scan maps', command=self.scan).pack(side='right')
         tree_frame = ttk.Frame(left, style='Panel.TFrame')
         tree_frame.pack(fill='both', expand=True, padx=12)
         self.map_tree = ttk.Treeview(tree_frame, show='headings', selectmode='extended', columns=('map','family','type','players','route','played','star'), height=10)
@@ -1363,6 +1344,67 @@ class Launcher(tk.Tk):
             self._refresh_match_panel()
         # Auto-open setup if the active mode is incomplete.
         self._ensure_mode_ready(self._mode)
+        self._offer_update()
+
+    def _check_for_updates(self):
+        """Setup button: always report whether GitHub has a newer release."""
+        self.status('Checking GitHub for a newer PocketBot…')
+        self._offer_update(manual=True)
+
+    def _offer_update(self, manual: bool = False):
+        """Ask about a newer GitHub release. Source launches stay on the files in this tree."""
+        if getattr(self, '_update_busy', False):
+            return
+        if not manual and not getattr(sys, 'frozen', False):
+            return
+        self._update_busy = True
+        if not manual and getattr(sys, 'frozen', False):
+            problem = recent_update_problem(Path(sys.executable).resolve().parent)
+            if problem:
+                messagebox.showwarning('PocketBot update', problem, parent=self)
+        skipped = str(self.lib.state.get('update_skipped') or '')
+
+        def work():
+            offer = None
+            failed = False
+            try:
+                offer = fetch_latest()
+            except (OSError, ValueError):
+                failed = True
+            self.after(0, lambda offer=offer, failed=failed: self._show_update(
+                offer, skipped, manual=manual, failed=failed))
+
+        threading.Thread(target=work, daemon=True, name='UpdateCheck').start()
+
+    def _show_update(self, offer, skipped: str, *, manual: bool = False, failed: bool = False):
+        self._update_busy = False
+        if not self.winfo_exists():
+            return
+        if failed or offer is None:
+            if manual:
+                messagebox.showwarning(
+                    'Check for updates',
+                    'GitHub could not be reached. The current launcher stays as it is.',
+                    parent=self,
+                )
+            return
+        if not should_offer(APP_VERSION, offer.version, None if manual else skipped):
+            if manual:
+                messagebox.showinfo(
+                    'Check for updates',
+                    f'PocketBot {APP_VERSION} is the latest release.',
+                    parent=self,
+                )
+            return
+        if not getattr(sys, 'frozen', False):
+            if manual:
+                messagebox.showinfo(
+                    'Check for updates',
+                    f'PocketBot {offer.version} is on GitHub. This window is running from the source tree, so it will not replace itself.',
+                    parent=self,
+                )
+            return
+        UpdateDialog(self, offer)
 
     def _offer_kmquake2(self):
         """Ask for a download when the game folder has no KMQuake2 engine."""
@@ -1528,6 +1570,10 @@ class Launcher(tk.Tk):
             self._match_refreshing = False
         self._persist_match()
         self._update_match_summary()
+
+    def _on_match_roster_changed(self):
+        self._persist_match(refresh=True)
+        self._write_squad_preset()
 
     def _on_match_toggle(self, idx: int):
         if 0 <= idx < len(self.match_bots):
@@ -1700,6 +1746,7 @@ class Launcher(tk.Tk):
             on_select_bot=self._on_match_select_bot,
             on_select_all_bots=lambda: self._match_set_enabled(True),
             on_unselect_all_bots=lambda: self._match_set_enabled(False),
+            on_roster_changed=self._on_match_roster_changed,
             hint=('Same *_bots.cfg files as PocketBot squad companions. '
                   'Checked bots are who play, and the checks are stored in that file. '
                   'Select all on the models and skins, then Save as, to keep that pool. '
@@ -1813,7 +1860,7 @@ class Launcher(tk.Tk):
         self.balance_notice = tk.Label(controls,
             text='Presets: My balanced starters = your shotgun + machinegun balance; Repair roster = restore both guns and all map pickups only; '
                  'Reset balance to 0.48 reference = restores known loadout/damage references, but keeps your timers. '
-                 'Game version is selected at the top. Shotgun rate and HP decay are experimental.',
+                 'Shotgun rate and HP decay are experimental.',
             bg=PANEL, fg=YELLOW, font=('Segoe UI', 9), anchor='w', justify='left', wraplength=1190)
         self.balance_notice.pack(fill='x', padx=15, pady=(12, 0))
 
@@ -2210,40 +2257,13 @@ class Launcher(tk.Tk):
         self.save_settings()
         self.status('Restored shotgun + machinegun starters and enabled all map weapon pickups. Other balance values preserved.')
 
-    def _on_version_choice(self, _event=None):
-        from balance import PROFILE_048
-        idx = self.version_choice.current()
-        if idx == 0:
-            self.vars['balance_profile'].set(PROFILE_048)
-            self.vars['eraser_dll'].set(ERASER_DLL_POCKETBOT_MATCH)
-        elif idx == 1:
-            self.vars['balance_profile'].set(PROFILE_048)
-            self.vars['eraser_dll'].set(ERASER_DLL_ULTRA)
-        else:
-            self.vars['balance_profile'].set(PROFILE_CLASSIC)
-            self.vars['eraser_dll'].set(ERASER_DLL_ULTRA)
-        self._refresh_cvar_labels()
-        self._update_onegun_state()
-        self._sync_gear_summaries()
-        self.save_settings()
-
     def _sync_version_ui(self):
+        """Arena always launches the PocketBot DLL in match mode."""
         from balance import PROFILE_048
-        dll = self.vars['eraser_dll'].get() if self.vars.get('eraser_dll') else ERASER_DLL_POCKETBOT_MATCH
-        if not str(dll).strip():
-            dll = ERASER_DLL_POCKETBOT_MATCH
-        if dll == ERASER_DLL_POCKETBOT_MATCH:
-            self.version_choice.current(0)
-            self.version_choice.set(VERSION_POCKETBOT_MATCH)
-            # Match mode always uses the 0.48 balance profile.
-            if self.vars['balance_profile'].get() != PROFILE_048:
-                self.vars['balance_profile'].set(PROFILE_048)
-        elif self.vars['balance_profile'].get() == PROFILE_048:
-            self.version_choice.current(1)
-            self.version_choice.set(VERSION_048)
-        else:
-            self.version_choice.current(2)
-            self.version_choice.set(VERSION_CLASSIC)
+        if self.vars['eraser_dll'].get() != ERASER_DLL_POCKETBOT_MATCH:
+            self.vars['eraser_dll'].set(ERASER_DLL_POCKETBOT_MATCH)
+        if self.vars['balance_profile'].get() != PROFILE_048:
+            self.vars['balance_profile'].set(PROFILE_048)
 
     def _pocketbot_match_mod_name(self) -> str:
         """Arena and Campaign Coop both launch the pocketbot folder."""

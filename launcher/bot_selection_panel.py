@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 from typing import Callable
 
+from bot_editor import AddBotsDialog, EditBotDialog
 from bot_list_view import BotListView
 from bot_presets import SCOPE_BY_MODEL, SCOPE_Q2_DEFAULTS
 from bot_roster import Bot
@@ -41,6 +42,7 @@ class BotSelectionPanel(ttk.Frame):
         on_select_bot: Callable[[], None],
         on_select_all_bots: Callable[[], None] | None = None,
         on_unselect_all_bots: Callable[[], None] | None = None,
+        on_roster_changed: Callable[[], None] | None = None,
         roster_expanded: bool = False,
         hint: str | None = None,
         roster_only: bool = False,
@@ -49,6 +51,9 @@ class BotSelectionPanel(ttk.Frame):
         self.scope_var = scope_var
         self.include_ctf_var = include_ctf_var
         self._on_scope_changed = on_scope_changed
+        self._on_roster_changed = on_roster_changed
+        self._on_scan_skins = on_scan_skins
+        self._installed_skins: list[str] = []
         self._icon_photo = None
 
         self.columnconfigure(0, weight=1)
@@ -136,9 +141,13 @@ class BotSelectionPanel(ttk.Frame):
         if on_select_all_bots is not None:
             ttk.Button(roster_tools, text='Select all', command=on_select_all_bots).pack(
                 side='right', padx=(0, 6))
+        ttk.Button(roster_tools, text='Delete', command=self._delete_selected).pack(side='right', padx=(0, 6))
+        ttk.Button(roster_tools, text='Edit…', command=self._edit_selected).pack(side='right', padx=(0, 6))
+        ttk.Button(roster_tools, text='Add…', command=self._add_bots).pack(side='right', padx=(0, 6))
         self.bot_list = BotListView(
             list_host, height=14, expanded=bool(roster_expanded),
-            on_toggle=on_toggle_bot, on_select=on_select_bot, selectmode='browse')
+            on_toggle=on_toggle_bot, on_select=on_select_bot,
+            on_activate=self._edit_selected, selectmode='browse')
         self.bot_list.pack(fill='both', expand=True)
         self.icon_label = tk.Label(mid, text='No\nicon', bg=PANEL2, fg=MUTED, width=10, height=6)
         self.icon_label.pack(side='left', padx=(8, 0), anchor='n')
@@ -209,7 +218,65 @@ class BotSelectionPanel(ttk.Frame):
 
     def set_roster(self, bots: list[Bot], *, installed_skins: list[str] | None = None,
                    visible_indices: list[int] | None = None):
+        if installed_skins is not None:
+            self._installed_skins = list(installed_skins)
         self.bot_list.set_bots(bots, installed_skins=installed_skins, visible_indices=visible_indices)
+
+    def _selected_bot(self) -> tuple[int, Bot] | None:
+        indices = self.bot_list.selected_indices()
+        bots = self.bot_list._bots
+        if not indices or not (0 <= indices[0] < len(bots)):
+            return None
+        return indices[0], bots[indices[0]]
+
+    def _publish(self):
+        if self._on_roster_changed is not None:
+            self._on_roster_changed()
+            return
+        self.bot_list.set_bots(self.bot_list._bots, installed_skins=self._installed_skins)
+
+    def _edit_selected(self):
+        picked = self._selected_bot()
+        if picked is None:
+            messagebox.showinfo('Edit bot', 'Select a bot in the list first.', parent=self.winfo_toplevel())
+            return
+        _index, bot = picked
+        dialog = EditBotDialog(self.winfo_toplevel(), bot, self.bot_list._bots)
+        self.wait_window(dialog.window)
+        if dialog.saved:
+            self._publish()
+
+    def _delete_selected(self):
+        picked = self._selected_bot()
+        if picked is None:
+            messagebox.showinfo('Delete bot', 'Select a bot in the list first.', parent=self.winfo_toplevel())
+            return
+        index, bot = picked
+        if not messagebox.askyesno('Delete bot', f'Delete {bot.name}?', parent=self.winfo_toplevel()):
+            return
+        del self.bot_list._bots[index]
+        self._publish()
+
+    def _add_bots(self):
+        dialog = AddBotsDialog(
+            self.winfo_toplevel(), self._installed_skins, self.bot_list._bots,
+            on_scan=self._scan_for_add,
+        )
+        self._add_dialog = dialog
+        try:
+            self.wait_window(dialog.window)
+        finally:
+            self._add_dialog = None
+        if not dialog.created:
+            return
+        self.bot_list._bots.extend(dialog.created)
+        self._publish()
+
+    def _scan_for_add(self):
+        self._on_scan_skins()
+        dialog = getattr(self, '_add_dialog', None)
+        if dialog is not None and dialog.window.winfo_exists():
+            dialog.set_skins(self._installed_skins)
 
     def set_icon(self, photo=None, text: str = 'No\nicon'):
         self._icon_photo = photo

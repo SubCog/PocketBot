@@ -40,11 +40,11 @@ The left side has three modes.
 
 **Arena** is deathmatch and CTF. The map library scans the game install, shows route coverage, and can fill the bot count from the map. Families group filename packs such as stock Quake II, Maric, and Le Ray. Authors can be searched and starred. Older copies of the same map can be hidden. Level rating is 5 Excellent down through 1 Bad.
 
-**Campaign Coop** is PocketBot cooperative play: squad companions, rescued prisoners, enemy bots, loadouts, and a leash. `pocketbots` is on for this mode. `P` stows or deploys everyone. `O` deploys one. `K` deploys one rescue and `L` stows or deploys rescues. `N` deploys one companion and `M` stows or deploys companions. `+` and `-` change the tether. Keypad `+` and `-` scale the HUD.
+**Campaign Coop** is PocketBot cooperative play: squad companions, rescued prisoners, enemy bots, loadouts, and a leash. Use map loadouts is on by default: every map starts with the shotgun, the machinegun joins at base3, and each later gun stays in the kit. Uncheck it to start with the blaster and keep only weapons you pick up. `pocketbots` is on for this mode. `P` stows or deploys everyone. `O` deploys one. `K` deploys one rescue and `L` stows or deploys rescues. `N` deploys one companion and `M` stows or deploys companions. `+` and `-` change the tether. Keypad `+` and `-` scale the HUD.
 
 **Challenges** are single missions. A tile can be deathmatch, PocketBot coop, or an objectives mission. Stars and best times are kept per difficulty.
 
-Arena's version list defaults to **PocketBot DLL — match mode**. That launch uses the PocketBot DLL with `pocketbots 0`, so campaign rescue and the leash stay off and the game plays as Eraser Ultra deathmatch. Classic Eraser Ultra and the 0.48 KMQuake2 adaptation remain in the list.
+Arena uses the PocketBot DLL with `pocketbots 0`, so campaign rescue and the leash stay off and the game plays as Eraser Ultra deathmatch. Setup → Check for updates looks on GitHub for a newer PocketBot release.
 
 In Arena, bot count is either a fixed number or the map's route score times **Bot density**. Density `1` keeps the map's number. `1.5` is half again as many. `0.5` is half.
 
@@ -82,7 +82,7 @@ These are the cvars added for PocketBot. The launcher writes the ones it exposes
 | `pb_squad_skill` | `1` | Skill for squad companions |
 | `pb_rescue_skill` | `1` | Skill for rescued bots |
 | `pb_enemy_skill` | `1` | Skill for enemy bots |
-| `pb_loadout` | `1` | Use `loadouts.cfg` kits |
+| `pb_loadout` | `1` | `1` uses `loadouts.cfg` player kits. The campaign checkbox writes `0` for a blaster start |
 | `pb_carry_default` | `16` | Default carry limit |
 | `pb_leash_level` | `3` | Companion leash, 1–10 |
 | `pb_leash_min` | `1` | Lowest leash level |

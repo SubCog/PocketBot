@@ -747,7 +747,8 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 {
 	int		n;
 
-	/* PocketBot: death drops loadout carry — respawn uses map loadout. */
+	/* PocketBot: death drops loadout carry. Respawn uses the map kit,
+	   or the kit you entered this map with when loadouts are off. */
 	if (PocketBotsEnabled () && self && !self->bot_client)
 		PocketBotMarkInventoryCarry (false);
 
@@ -1906,6 +1907,7 @@ void PutClientInServer (edict_t *ent)
 		if (PocketBotShouldKeepInventory (ent))
 		{
 			/* alive map-transfer: keep weapons, ammo, armor, items, health */
+			PocketBotCaptureEntryKit (client);
 		}
 		else
 		{

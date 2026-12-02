@@ -1332,6 +1332,7 @@ class ChallengeCampaign:
             on_select_bot=self._preview_editor_bot,
             on_select_all_bots=lambda: self._set_editor_bots_enabled(True),
             on_unselect_all_bots=lambda: self._set_editor_bots_enabled(False),
+            on_roster_changed=self._refresh_editor_bots,
             roster_only=True,
         )
         self._editor_bot_panel.grid(row=0, column=0, sticky='nsew')

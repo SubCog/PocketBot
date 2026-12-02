@@ -269,6 +269,7 @@ def pocketbot_config(prefs: dict, bot_num: int) -> str:
     max_rescue = clamp_int(prefs.get('pb_max_deployed_rescue', 4), 0, 32, 4)
     rescue_names = str(prefs.get('pb_rescue_names', '')).replace('"', '').replace('\n', ' ').strip()
     human_items = 1 if int(prefs.get('pb_human_items', 1)) else 0
+    use_loadouts = 1 if int(prefs.get('apply_loadouts', 1)) else 0
     body = [
         '// PocketBot campaign launch (launcher-owned; not a DLL patch).',
         'set pocketbots 1',
@@ -296,7 +297,7 @@ def pocketbot_config(prefs: dict, bot_num: int) -> str:
         f'set pb_rescue_names "{rescue_names}"',
         f'set pb_human_items {human_items}',
         f'set pb_carry_default {carry}',
-        'set pb_loadout 1',
+        f'set pb_loadout {use_loadouts}',
         *lithium_off_lines(),
         'bind p "pb_pokeball"',
         'bind o "pb_deploy"',

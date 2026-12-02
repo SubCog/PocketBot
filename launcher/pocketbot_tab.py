@@ -174,6 +174,7 @@ class PocketBotTab:
             value=DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_rescue_skill', skill_val))])
         self.enemy_skill_var = tk.StringVar(
             value=DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_enemy_skill', skill_val))])
+        self.apply_loadouts_var = tk.IntVar(value=1 if int(self.prefs.get('apply_loadouts', 1)) else 0)
         self.friendly_fire_var = tk.IntVar(value=int(self.prefs.get('friendly_fire', 0)))
         self.no_falling_var = tk.IntVar(value=int(self.prefs.get('no_falling_damage', 0)))
         self.maxclients_var = tk.StringVar(value=str(self.prefs.get('maxclients', 32)))
@@ -281,6 +282,17 @@ class PocketBotTab:
         self._skill_row(
             maps_panel, 'CAMPAIGN DIFFICULTY', self.skill_var,
             hint='Strogg monsters / map spawn difficulty only. Bot combat skill lives on the Squad, Rescue, and Enemy tabs.')
+        ttk.Checkbutton(
+            maps_panel, text='Use map loadouts',
+            variable=self.apply_loadouts_var,
+            style='Panel.TCheckbutton',
+            command=self.save_prefs,
+        ).pack(anchor='w', padx=12, pady=(0, 2))
+        tk.Label(
+            maps_panel,
+            text='On: each map starts from its kit, and a new gun stays on later maps. Off: start with the blaster and keep only weapons you pick up. Dying puts back the kit you entered the map with.',
+            bg=PANEL, fg=MUTED, wraplength=420, justify='left',
+        ).pack(anchor='w', padx=12, pady=(0, 8))
         tk.Label(maps_panel, text='CAMPAIGN MAPS', bg=PANEL, fg=INK,
                  font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(0, 4))
         tk.Label(maps_panel, text='★ chapter start (carry 0)   † has rescuable soldiers',
@@ -384,6 +396,7 @@ class PocketBotTab:
             on_select_bot=lambda r=role: self._preview_role_skin(r),
             on_select_all_bots=lambda r=role: self._set_role_bots_enabled(r, True),
             on_unselect_all_bots=lambda r=role: self._set_role_bots_enabled(r, False),
+            on_roster_changed=lambda r=role: self._on_role_roster_changed(r),
             roster_expanded=bool(self.prefs.get(expanded_pref, 0)),
         )
         panel.grid(row=0, column=0, sticky='nsew')
@@ -525,6 +538,7 @@ class PocketBotTab:
         self.enemy_lives_var.set(str(self.prefs.get('pb_enemy_lives', 1)))
         self.enemy_health_var.set(str(self.prefs.get('pb_enemy_health', 100)))
         self.enemy_pickup_var.set(1 if int(self.prefs.get('pb_enemy_pickup', 1)) else 0)
+        self.apply_loadouts_var.set(1 if int(self.prefs.get('apply_loadouts', 1)) else 0)
         self.friendly_fire_var.set(int(self.prefs.get('friendly_fire', 0)))
         self.no_falling_var.set(int(self.prefs.get('no_falling_damage', 0)))
         self.maxclients_var.set(str(self.prefs.get('maxclients', 32)))
@@ -600,6 +614,7 @@ class PocketBotTab:
         except ValueError:
             prefs['pb_enemy_health'] = 100
         prefs['pb_enemy_pickup'] = 1 if self.enemy_pickup_var.get() else 0
+        prefs['apply_loadouts'] = 1 if self.apply_loadouts_var.get() else 0
         prefs['friendly_fire'] = 1 if self.friendly_fire_var.get() else 0
         prefs['no_falling_damage'] = 1 if self.no_falling_var.get() else 0
         try:
@@ -1572,6 +1587,10 @@ class PocketBotTab:
                 changed = True
         if not changed:
             return
+        self._refresh_role(role)
+        self._persist_role_file(role)
+
+    def _on_role_roster_changed(self, role: str):
         self._refresh_role(role)
         self._persist_role_file(role)
 
