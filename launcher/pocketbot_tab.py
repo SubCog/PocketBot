@@ -1,4 +1,4 @@
-"""PocketBot mode pages: Campaign, Squad Companions, Rescued bots, Enemy bots."""
+"""PocketBot mode pages: Campaign, Squad Companions, Rescue bots, Enemy bots."""
 from __future__ import annotations
 
 import json
@@ -76,6 +76,23 @@ def is_ctf_skin(skin: str) -> bool:
     """True for team CTF skins (ctf_r / ctf_b / *ctf*)."""
     tail = str(skin).partition('/')[2] or str(skin)
     return 'ctf' in tail.casefold()
+
+
+def role_selected_count(scope: str, models, skins, bots) -> int:
+    """How many appearances are checked for a role tab.
+
+    Select by model counts checked skins, or checked models before skins
+    exist. A preset counts enabled roster rows. Quake 2 defaults is the
+    one stock soldier skin.
+    """
+    if scope == SCOPE_Q2_DEFAULTS:
+        return 1
+    if scope == SCOPE_BY_MODEL:
+        chosen = {str(s) for s in (skins or []) if str(s).strip()}
+        if chosen:
+            return len(chosen)
+        return len({str(m) for m in (models or []) if str(m).strip()})
+    return sum(1 for bot in (bots or []) if getattr(bot, 'enabled', False))
 
 
 def _clamp_role_pool(models, skins) -> tuple[set[str], set[str], bool]:
@@ -205,9 +222,9 @@ class PocketBotTab:
         self.rescue_page = ttk.Frame(notebook)
         self.enemy_page = ttk.Frame(notebook)
         notebook.add(self.campaign_page, text='  CAMPAIGN  ')
-        notebook.add(self.squad_page, text='  SQUAD COMPANIONS  ')
-        notebook.add(self.rescue_page, text='  RESCUED BOTS  ')
-        notebook.add(self.enemy_page, text='  ENEMY BOTS  ')
+        notebook.add(self.squad_page, text='  SQUAD COMPANIONS (0)  ')
+        notebook.add(self.rescue_page, text='  RESCUE BOTS (0)  ')
+        notebook.add(self.enemy_page, text='  ENEMY BOTS (0)  ')
         self.notebook = notebook
 
         self._build_campaign_page(self.campaign_page)
@@ -1512,6 +1529,8 @@ class PocketBotTab:
         self.refresh_companions()
         self._refresh_rescue_summary()
         self._refresh_enemy_summary()
+        for role in ('squad', 'rescue', 'enemy'):
+            self._update_role_tab(role)
 
     def refresh_companions(self):
         if not hasattr(self, 'bot_list'):
@@ -1643,6 +1662,35 @@ class PocketBotTab:
         self._refresh_role(role)
         self.save_prefs()
 
+    def _role_selected_count(self, role: str) -> int:
+        return role_selected_count(
+            self._role_scope_var(role).get(),
+            self._role_models(role),
+            self._role_skins(role),
+            self._role_bots(role),
+        )
+
+    def _update_role_tab(self, role: str) -> None:
+        titles = {
+            'squad': 'SQUAD COMPANIONS',
+            'rescue': 'RESCUE BOTS',
+            'enemy': 'ENEMY BOTS',
+        }
+        pages = {
+            'squad': getattr(self, 'squad_page', None),
+            'rescue': getattr(self, 'rescue_page', None),
+            'enemy': getattr(self, 'enemy_page', None),
+        }
+        page = pages.get(role)
+        notebook = getattr(self, 'notebook', None)
+        if notebook is None or page is None:
+            return
+        text = f'  {titles[role]} ({self._role_selected_count(role)})  '
+        try:
+            notebook.tab(page, text=text)
+        except tk.TclError:
+            pass
+
     def _refresh_role(self, role: str):
         if role == 'squad':
             self.refresh_companions()
@@ -1650,6 +1698,7 @@ class PocketBotTab:
             self._refresh_rescue_summary()
         else:
             self._refresh_enemy_summary()
+        self._update_role_tab(role)
 
     def _refresh_rescue_summary(self):
         panel = self.panels.get('rescue')

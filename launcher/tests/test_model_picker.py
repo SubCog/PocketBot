@@ -4,8 +4,10 @@ from __future__ import annotations
 import tkinter as tk
 import unittest
 
+from bot_presets import SCOPE_BY_MODEL, SCOPE_Q2_DEFAULTS
+from bot_roster import Bot
 from model_picker import CheckListPanel
-from pocketbot_tab import _clamp_role_pool, is_ctf_skin, MAX_SAVED_ROLE_SKINS
+from pocketbot_tab import _clamp_role_pool, is_ctf_skin, MAX_SAVED_ROLE_SKINS, role_selected_count
 
 
 class CheckListPanelTests(unittest.TestCase):
@@ -80,6 +82,26 @@ class RolePoolClampTests(unittest.TestCase):
         self.assertTrue(is_ctf_skin('male/CTF_Blue'))
         self.assertFalse(is_ctf_skin('alien/alien'))
         self.assertFalse(is_ctf_skin('male/grunt'))
+
+
+class RoleSelectedCountTests(unittest.TestCase):
+    def test_by_model_counts_skins_then_models(self):
+        self.assertEqual(
+            role_selected_count(SCOPE_BY_MODEL, {'male', 'female'}, {'male/grunt'}, []),
+            1)
+        self.assertEqual(
+            role_selected_count(SCOPE_BY_MODEL, {'male', 'female'}, set(), []),
+            2)
+        self.assertEqual(role_selected_count(SCOPE_BY_MODEL, set(), set(), []), 0)
+
+    def test_defaults_and_preset_roster(self):
+        self.assertEqual(role_selected_count(SCOPE_Q2_DEFAULTS, set(), set(), []), 1)
+        bots = [
+            Bot('A', 'male/grunt', {}, True, 0),
+            Bot('B', 'female/athena', {}, False, 0),
+            Bot('C', 'cyborg/cyborg', {}, True, 0),
+        ]
+        self.assertEqual(role_selected_count('Q2 Official', set(), set(), bots), 2)
 
 
 if __name__ == '__main__':

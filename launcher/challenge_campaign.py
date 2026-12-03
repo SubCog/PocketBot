@@ -2062,7 +2062,7 @@ class ChallengeCampaign:
             if not mod_name:
                 messagebox.showerror(
                     'Missing PocketBot mod',
-                    'Set the PocketBot mod folder under PocketBot → Setup before using match mode / Objectives.',
+                    'The pocketbot folder must sit beside the game executable chosen in Settings → General.',
                 )
                 return
         if not mod_name or Path(mod_name).name != mod_name or not (exe.parent/mod_name).is_dir():

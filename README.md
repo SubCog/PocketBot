@@ -30,13 +30,13 @@ Ryan Feltrin required this notice in any modified Eraser:
 1. Install Quake II. PocketBot does not ship `pak0.pak` or any other retail game data.
 2. Download KMQuake2 (`kmquake2.exe` or `kmquake2_x64.exe`) from [Knightmare's site](https://www.markshan.com/knightmare/). If the launcher opens and the game folder has neither engine, it offers the latest test build from [kmq2.toastednet.org](http://kmq2.toastednet.org/download_testbuilds.htm).
 3. Download the [latest PocketBot release](https://github.com/SubCog/PocketBot/releases/latest). Copy its `pocketbot` folder next to `kmquake2.exe`. That folder holds the game DLL, `chat.txt`, and the route files. Copy each folder inside the release's `baseq2/players` into your Quake II `baseq2/players` directory, and leave the stock `male`, `female`, and `cyborg` folders in place. Those extras are Amber and Faerie by Brian Collins, and Beelzabub by Citrus Frog. Each folder includes its original readme.
-4. Start `PocketBot_Launcher.exe` from the release. In Setup, choose `kmquake2.exe` and the `pocketbot` folder beside it. Setup → Tastyspleen downloads can fetch maps, player models, sounds, environments, textures, and the Q2Max high-res texture pak from tastyspleen.net. Install them into the Quake II folders, or put the baseq2 portion into the pocketbot folder only.
+4. Start `PocketBot_Launcher.exe` from the release. In Settings → General, choose `kmquake2.exe`. The `pocketbot` folder sits beside it. Settings → Downloads can fetch maps, player models, sounds, environments, textures, and the Q2Max high-res texture pak from tastyspleen.net. Install them into the Quake II folders, or put the baseq2 portion into the pocketbot folder only.
 
 Maps, bot pools, ratings, and challenge progress are stored in `%APPDATA%\EraserUltraLauncher\`. Replacing this folder does not reset them. The launcher writes its own config into the mod folder when you launch. It does not replace Quake II's `config.cfg` or `autoexec.cfg`.
 
 ## The launcher
 
-The left side has three modes. Campaign Coop is first.
+The left side lists Campaign Coop, Arena, Challenges, and Settings. Campaign Coop is first.
 
 **Arena** is deathmatch and CTF. The map library scans the game install, shows route coverage, and can fill the bot count from the map. Families group filename packs such as stock Quake II, Maric, and Le Ray. Authors can be searched and starred. Older copies of the same map can be hidden. Level rating is 5 Excellent down through 1 Bad.
 
@@ -44,7 +44,7 @@ The left side has three modes. Campaign Coop is first.
 
 **Challenges** are single missions. A tile can be deathmatch, PocketBot coop, or an objectives mission. Stars and best times are kept per difficulty.
 
-Arena uses the PocketBot DLL with `pocketbots 0`, so campaign rescue and the leash stay off and the game plays as Eraser Ultra deathmatch. Setup in the title bar is shared by Campaign Coop, Arena, and Challenges. Check for updates looks on GitHub for a newer PocketBot release.
+Arena uses the PocketBot DLL with `pocketbots 0`, so campaign rescue and the leash stay off and the game plays as Eraser Ultra deathmatch. Settings is in the left nav. General holds the game executable and the update check. Game Settings holds field of view, the frame cap, and player preferences. Downloads fetches Tastyspleen packs. Check for updates looks on GitHub for a newer PocketBot release.
 
 In Arena, bot count is either a fixed number or the map's route score times **Bot density**. Density `1` keeps the map's number. `1.5` is half again as many. `0.5` is half.
 

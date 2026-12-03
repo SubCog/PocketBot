@@ -202,8 +202,11 @@ class KMQuake2Dialog:
                 'It is not in the game folder yet.\n\n'
                 'Download and install the latest test build from kmq2.toastednet.org. '
                 'The zip includes kmquake2.exe and kmquake2_x64.exe. Files with the same '
-                'name are replaced. Quit Quake II first. Older kmquake2.pk3 and '
-                'kmquake2_extras.pk3 files are removed, which this build\'s notes say to delete.'
+                'name are replaced. A read-only leftover is unlocked and written again. '
+                'A file that is still locked, such as one you missed while cleaning up, '
+                'is left as it is and the install continues. Quit Quake II first. '
+                'Older kmquake2.pk3 and kmquake2_extras.pk3 files are removed, which '
+                'this build\'s notes say to delete.'
             ),
             bg=BG, fg=MUTED, justify='left', wraplength=560,
         ).pack(anchor='w', padx=18, pady=(0, 10))
@@ -318,19 +321,22 @@ class KMQuake2Dialog:
             self.app.after(0, lambda: self._show_connecting(date))
             partial = partial_path(self.folder, name)
             download_file(url, partial, expected_size=size, cancel=cancel, progress=lambda done, total: progress('download', done, total))
+            skipped: list[str] = []
             engine = extract_engine(
                 partial, self.folder, cancel=cancel,
                 progress=lambda done, total: progress('install', done, total),
+                skipped=skipped,
             )
             partial.unlink(missing_ok=True)
-            removed = remove_obsolete_pk3(self.folder)
+            removed = remove_obsolete_pk3(self.folder, skipped)
         except InstallCancelled:
             self.app.after(0, self._cancelled)
             return
         except (OSError, KMQuake2Error) as exc:
             self.app.after(0, lambda e=exc: self._failed(e))
             return
-        self.app.after(0, lambda found=engine, gone=removed: self._use_engine(found, gone))
+        self.app.after(
+            0, lambda found=engine, gone=removed, left=list(skipped): self._use_engine(found, gone, left))
 
     def _show_connecting(self, date: str):
         if not self.window.winfo_exists():
@@ -354,7 +360,7 @@ class KMQuake2Dialog:
         else:
             self.detail.set(f'Installing KMQuake2, {done:,} of {total:,} files.')
 
-    def _use_engine(self, engine: Path, removed: list[str] | None = None):
+    def _use_engine(self, engine: Path, removed: list[str] | None = None, skipped: list[str] | None = None):
         self._cancel = None
         self.app.vars['exe'].set(str(engine))
         self.app.vars['mod'].set('pocketbot')
@@ -364,6 +370,11 @@ class KMQuake2Dialog:
         note = f'KMQuake2 is ready: {engine.name}.'
         if removed:
             note += ' Removed ' + ' and '.join(removed) + '.'
+        if skipped:
+            shown = ', '.join(skipped[:4])
+            if len(skipped) > 4:
+                shown += f', and {len(skipped) - 4} more'
+            note += ' Could not replace ' + shown + '.'
         self.app.status(note)
         self._close()
 
@@ -392,75 +403,67 @@ class KMQuake2Dialog:
 
 
 class ContentPackDialog:
-    """Modal downloader for the Tastyspleen content packs."""
+    """Tastyspleen pack picker embedded on the Settings → Downloads page."""
 
-    def __init__(self, app, quake_root: Path):
+    def __init__(self, app, parent):
         self.app = app
-        self.quake_root = Path(quake_root)
+        self.quake_root = Path()
         self._cancel = None
-        self._close_when_done = False
         self._bar_mode = ''
         self.checks = {}
-        win = tk.Toplevel(app)
-        self.window = win
-        win.title('Tastyspleen downloads')
-        win.configure(bg=BG)
-        win.transient(app)
-        win.grab_set()
-        win.resizable(False, False)
-        win.protocol('WM_DELETE_WINDOW', self._on_close)
+        host = ttk.Frame(parent)
+        host.pack(fill='both', expand=True, padx=8, pady=8)
+        self.window = host
         tk.Label(
-            win, text='Tastyspleen downloads', bg=BG, fg=INK,
+            host, text='Tastyspleen downloads', bg=BG, fg=INK,
             font=('Segoe UI Semibold', 14),
         ).pack(anchor='w', padx=18, pady=(16, 6))
         tk.Label(
-            win,
+            host,
             text=(
                 'These files come from tastyspleen.net/quake/downloads. '
                 'A file already on disk with the same name is replaced. Quit Quake II first.'
             ),
-            bg=BG, fg=MUTED, justify='left', wraplength=620,
+            bg=BG, fg=MUTED, justify='left', wraplength=720,
         ).pack(anchor='w', padx=18, pady=(0, 10))
         for pack in PACKS:
-            row = tk.Frame(win, bg=BG)
+            row = tk.Frame(host, bg=BG)
             row.pack(fill='x', padx=18, pady=(0, 6))
             var = tk.IntVar(value=0)
             self.checks[pack.key] = var
             ttk.Checkbutton(row, text=pack.title, variable=var).pack(side='left')
             tk.Label(row, text=format_bytes(pack.size), bg=BG, fg=MUTED).pack(side='right')
             tk.Label(
-                win, text=pack.detail, bg=BG, fg=MUTED, justify='left', wraplength=620,
+                host, text=pack.detail, bg=BG, fg=MUTED, justify='left', wraplength=720,
             ).pack(anchor='w', padx=36, pady=(0, 4))
         self.dest = tk.StringVar(value='quake')
         ttk.Radiobutton(
-            win, text='Quake II folders', variable=self.dest, value='quake',
+            host, text='Quake II folders', variable=self.dest, value='quake',
         ).pack(anchor='w', padx=18, pady=(8, 0))
         tk.Label(
-            win,
+            host,
             text='Writes baseq2 and the other mod folders included in each archive (xatrix, rogue, chaos, and the rest).',
-            bg=BG, fg=MUTED, justify='left', wraplength=620,
+            bg=BG, fg=MUTED, justify='left', wraplength=720,
         ).pack(anchor='w', padx=40, pady=(0, 4))
         ttk.Radiobutton(
-            win, text='PocketBot folder only', variable=self.dest, value='pocketbot',
+            host, text='PocketBot folder only', variable=self.dest, value='pocketbot',
         ).pack(anchor='w', padx=18, pady=(2, 0))
         tk.Label(
-            win,
+            host,
             text='Installs the baseq2 portion into the pocketbot folder and skips the other mods, so the rest of the Quake II install stays as it is.',
-            bg=BG, fg=MUTED, justify='left', wraplength=620,
+            bg=BG, fg=MUTED, justify='left', wraplength=720,
         ).pack(anchor='w', padx=40, pady=(0, 8))
-        self.bar = ttk.Progressbar(win, style='Teal.Horizontal.TProgressbar', length=620, mode='determinate')
-        self.bar.pack(padx=18, pady=(4, 4))
+        self.bar = ttk.Progressbar(host, style='Teal.Horizontal.TProgressbar', mode='determinate')
+        self.bar.pack(fill='x', padx=18, pady=(4, 4))
         self.detail = tk.StringVar(value='Choose one or more packs.')
-        tk.Label(win, textvariable=self.detail, bg=BG, fg=INK, justify='left', wraplength=620).pack(
+        tk.Label(host, textvariable=self.detail, bg=BG, fg=INK, justify='left', wraplength=720).pack(
             anchor='w', padx=18, pady=(0, 8))
-        buttons = ttk.Frame(win)
-        buttons.pack(padx=18, pady=(0, 16))
+        buttons = ttk.Frame(host)
+        buttons.pack(anchor='w', padx=18, pady=(0, 16))
         self.install_btn = ttk.Button(buttons, text='Install', style='Accent.TButton', command=self._start)
         self.install_btn.pack(side='left', padx=(0, 8))
-        self.close_btn = ttk.Button(buttons, text='Close', command=self._on_close)
-        self.close_btn.pack(side='left')
-        win.update_idletasks()
-        win.geometry(f'+{app.winfo_rootx() + 60}+{app.winfo_rooty() + 40}')
+        self.cancel_btn = ttk.Button(buttons, text='Cancel', command=self._cancel_download, state='disabled')
+        self.cancel_btn.pack(side='left')
 
     def _selected(self):
         return [pack for pack in PACKS if self.checks[pack.key].get()]
@@ -468,7 +471,7 @@ class ContentPackDialog:
     def _set_busy(self, busy: bool):
         state = 'disabled' if busy else 'normal'
         self._set_choice_state(state)
-        self.close_btn.configure(state='normal', text='Cancel' if busy else 'Close')
+        self.cancel_btn.configure(state='normal' if busy else 'disabled')
         self.install_btn.configure(state='disabled' if busy else 'normal')
 
     def _set_choice_state(self, state: str):
@@ -486,19 +489,28 @@ class ContentPackDialog:
         if not selected:
             self.detail.set('Choose one or more packs.')
             return
+        exe = Path(self.app.vars['exe'].get().strip())
+        if not exe.is_file():
+            messagebox.showinfo(
+                'Tastyspleen downloads',
+                'Set the game executable under Settings → General first.',
+                parent=self.app,
+            )
+            return
+        self.quake_root = exe.parent
         pocketbot_only = self.dest.get() == 'pocketbot'
         if pocketbot_only and not (self.quake_root / 'pocketbot').is_dir():
             messagebox.showerror(
                 'Tastyspleen downloads',
                 'The pocketbot folder must sit beside the Quake II executable.',
-                parent=self.window,
+                parent=self.app,
             )
             return
         if not pocketbot_only and not (self.quake_root / 'baseq2').is_dir():
             messagebox.showerror(
                 'Tastyspleen downloads',
                 'The baseq2 folder must sit beside the Quake II executable.',
-                parent=self.window,
+                parent=self.app,
             )
             return
         remaining = []
@@ -512,14 +524,14 @@ class ContentPackDialog:
         try:
             free = shutil.disk_usage(self.quake_root).free
         except OSError as exc:
-            messagebox.showerror('Tastyspleen downloads', str(exc), parent=self.window)
+            messagebox.showerror('Tastyspleen downloads', str(exc), parent=self.app)
             return
         if free < needed:
             messagebox.showerror(
                 'Tastyspleen downloads',
                 'The selected packs need about '
                 f'{needed / (1024 ** 3):.1f} GB free. {free / (1024 ** 3):.1f} GB is free.',
-                parent=self.window,
+                parent=self.app,
             )
             return
         cancel = threading.Event()
@@ -613,10 +625,10 @@ class ContentPackDialog:
 
     def _end_run(self):
         self._cancel = None
-        if self._close_when_done:
-            self.window.destroy()
-            return
         if self.window.winfo_exists():
+            if self._bar_mode == 'indeterminate':
+                self.bar.stop()
+            self._bar_mode = ''
             self._set_busy(False)
 
     def _finished(self, rows):
@@ -641,16 +653,13 @@ class ContentPackDialog:
         if self.window.winfo_exists():
             self.detail.set('The install stopped.')
             self.app.status('Tastyspleen download stopped.')
-            messagebox.showerror('Tastyspleen downloads', str(exc), parent=self.window)
+            messagebox.showerror('Tastyspleen downloads', str(exc), parent=self.app)
         self._end_run()
 
-    def _on_close(self):
+    def _cancel_download(self):
         if self._cancel is not None:
             self._cancel.set()
-            self._close_when_done = True
             self.detail.set('Cancelling…')
-            return
-        self.window.destroy()
 
 
 class Launcher(tk.Tk):
@@ -686,7 +695,6 @@ class Launcher(tk.Tk):
         self._startup_arming = False
         self._startup_steps = 0
         self._mode = 'pocketbot'
-        self._setup_open = False
         self._mode_prompted = set()
         self._download_dialog = None
         self.author_lookup_queue = queue.SimpleQueue()
@@ -698,7 +706,7 @@ class Launcher(tk.Tk):
         self.refresh_queue()
         self.refresh_history()
         self._sync_gear_summaries()
-        self.status('Choose a gameplay mode. Set the game executable under Setup if prompted.')
+        self.status('Choose a gameplay mode. Set the game executable under Settings if prompted.')
         self.after(500, self._poll_logs)
         self.protocol('WM_DELETE_WINDOW', self._on_close)
         # Paint the window before map/skin scans so a busy first open does not look hung.
@@ -800,7 +808,6 @@ class Launcher(tk.Tk):
                  font=('Segoe UI Semibold', 22)).pack(side='left')
         tk.Label(brand, text='Based on Eraser Ultra', bg=BG, fg=MUTED,
                  font=('Segoe UI', 11)).pack(side='left', padx=(12, 0), pady=(8, 0))
-        ttk.Button(brand, text='⚙  Setup', command=self._toggle_setup).pack(side='right')
         self.summary_label = ttk.Label(brand, text='', style='Muted.TLabel')
         self.summary_label.pack(side='right', padx=(0, 12))
 
@@ -816,6 +823,7 @@ class Launcher(tk.Tk):
             ('pocketbot', 'Campaign Coop'),
             ('eraser', 'Arena'),
             ('challenge', 'Challenges'),
+            ('settings', 'Settings'),
         )):
             btn = ttk.Button(rail, text=label, style='Nav.TButton',
                              command=lambda k=key: self._select_mode(k))
@@ -828,10 +836,10 @@ class Launcher(tk.Tk):
         self.gear_summaries = {}
         self._mode_notebooks = {}
 
-        self._build_shared_setup()
         self._build_eraser_mode()
         self._build_pocketbot_mode()
         self._build_challenge_mode()
+        self._build_settings_mode()
         self.vars['exe'].trace_add('write', lambda *_: self._sync_gear_summaries())
         self.vars['mod'].trace_add('write', lambda *_: self._sync_gear_summaries())
 
@@ -860,13 +868,11 @@ class Launcher(tk.Tk):
         self.map_tab = ttk.Frame(self.eraser_tabs)
         self.settings_tab = ttk.Frame(self.eraser_tabs)
         self.bot_tab = ttk.Frame(self.eraser_tabs)
-        self.game_tab = ttk.Frame(self.eraser_tabs)
         self.balance_tab = ttk.Frame(self.eraser_tabs)
         self.history_tab = ttk.Frame(self.eraser_tabs)
         self.eraser_tabs.add(self.map_tab, text='  MAP LIBRARY & QUEUE  ')
         self.eraser_tabs.add(self.settings_tab, text='  MATCH & SERVER  ')
         self.eraser_tabs.add(self.bot_tab, text='  BOTS  ')
-        self.eraser_tabs.add(self.game_tab, text='  GAME SETTINGS  ')
         self.eraser_tabs.add(self.balance_tab, text='  GAMEPLAY BALANCE  ')
         self.eraser_tabs.add(self.history_tab, text='  SESSION HISTORY  ')
         self.eraser_tabs.bind('<<NotebookTabChanged>>', self._on_eraser_tab_changed)
@@ -874,7 +880,6 @@ class Launcher(tk.Tk):
         self._map_layout()
         self._settings_layout()
         self._bots_layout()
-        self._game_settings_layout()
         self._balance_layout()
         self._history_layout()
 
@@ -929,7 +934,6 @@ class Launcher(tk.Tk):
                 frame.pack_forget()
         for key, btn in self._nav_buttons.items():
             btn.configure(style='NavSelected.TButton' if key == mode else 'Nav.TButton')
-        self._apply_setup_visibility()
         self._sync_gear_summaries()
         if prompt:
             self.after_idle(lambda: self._ensure_mode_ready(mode))
@@ -940,26 +944,69 @@ class Launcher(tk.Tk):
         if mode == 'eraser' and self._bots_tab_visible():
             self._reload_shared_preset()
 
-    def _build_shared_setup(self):
-        """One Setup panel for Campaign Coop, Arena, and Challenges."""
-        gear = ttk.Frame(self.mode_host, style='Panel.TFrame')
-        self.shared_gear = gear
-        row = ttk.Frame(gear, style='Panel.TFrame')
-        row.pack(fill='x', padx=12, pady=10)
-        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
-        ttk.Entry(row, textvariable=self.vars['exe'], width=42).pack(side='left', padx=(8, 6), fill='x', expand=True)
-        ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(0, 14))
-        ttk.Button(row, text='Check for updates', command=self._check_for_updates).pack(side='left')
-        tk.Label(
-            gear,
-            text='Campaign Coop, Arena, and Challenges share this game executable and the pocketbot folder beside it.',
-            bg=PANEL, fg=MUTED, wraplength=1100, justify='left',
-        ).pack(anchor='w', padx=12, pady=(0, 8))
-        self._pack_player_models_row(gear)
+    def _build_settings_mode(self):
+        """Settings: General, Game Settings, and Downloads."""
+        frame = ttk.Frame(self.mode_host)
+        self.mode_frames['settings'] = frame
+        toolbar = ttk.Frame(frame)
+        toolbar.pack(fill='x', pady=(0, 6))
+        tk.Label(toolbar, text='SETTINGS', bg=BG, fg=INK,
+                 font=('Segoe UI Semibold', 14)).pack(side='left')
+        self.gear_summaries['settings'] = ttk.Label(toolbar, text='', style='Muted.TLabel')
+        self.gear_summaries['settings'].pack(side='left', padx=(12, 0))
 
-    def _toggle_setup(self):
-        self._setup_open = not self._setup_open
-        self._apply_setup_visibility()
+        body = ttk.Frame(frame)
+        body.pack(fill='both', expand=True)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
+        rail = ttk.Frame(body, style='Panel.TFrame')
+        rail.grid(row=0, column=0, sticky='nsw', padx=(0, 12))
+        self._settings_nav = {}
+        self._settings_pages = {}
+        for index, (key, label) in enumerate((
+            ('general', 'General'),
+            ('game', 'Game Settings'),
+            ('downloads', 'Downloads'),
+        )):
+            btn = ttk.Button(rail, text=label, style='Nav.TButton',
+                             command=lambda k=key: self._select_settings_page(k))
+            btn.pack(fill='x', padx=8, pady=(14, 3) if index == 0 else 3)
+            self._settings_nav[key] = btn
+            page = ttk.Frame(body)
+            self._settings_pages[key] = page
+        self._build_settings_general(self._settings_pages['general'])
+        self.game_tab = self._settings_pages['game']
+        self._game_settings_layout()
+        self._download_dialog = ContentPackDialog(self, self._settings_pages['downloads'])
+        self._select_settings_page('general')
+
+    def _build_settings_general(self, page: ttk.Frame):
+        outer = ttk.Frame(page)
+        outer.pack(fill='both', expand=True, padx=8, pady=8)
+        panel = self._panel(
+            outer, 'General',
+            'Campaign Coop, Arena, and Challenges share this game executable and the pocketbot folder beside it.')
+        panel.pack(fill='x')
+        row = ttk.Frame(panel, style='Panel.TFrame')
+        row.pack(fill='x', padx=14, pady=(0, 8))
+        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(anchor='w')
+        entry_row = ttk.Frame(row, style='Panel.TFrame')
+        entry_row.pack(fill='x', pady=(6, 0))
+        ttk.Entry(entry_row, textvariable=self.vars['exe']).pack(side='left', fill='x', expand=True)
+        ttk.Button(entry_row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(8, 0))
+        ttk.Button(panel, text='Check for updates', command=self._check_for_updates).pack(
+            anchor='w', padx=14, pady=(4, 16))
+
+    def _select_settings_page(self, key: str):
+        if key not in self._settings_pages:
+            return
+        for name, page in self._settings_pages.items():
+            if name == key:
+                page.grid(row=0, column=1, sticky='nsew')
+            else:
+                page.grid_forget()
+        for name, btn in self._settings_nav.items():
+            btn.configure(style='NavSelected.TButton' if name == key else 'Nav.TButton')
 
     def _mode_incomplete(self, mode: str) -> bool:
         if not self.vars.get('exe') or not self.vars['exe'].get().strip():
@@ -971,15 +1018,6 @@ class Launcher(tk.Tk):
         if mode == 'pocketbot' and hasattr(self, 'pocketbot_tab'):
             return not self.pocketbot_tab.mod_var.get().strip()
         return False
-
-    def _apply_setup_visibility(self):
-        gear = getattr(self, 'shared_gear', None)
-        frame = self.mode_frames.get(getattr(self, '_mode', ''))
-        if gear is None:
-            return
-        gear.pack_forget()
-        if self._setup_open and frame is not None:
-            gear.pack(fill='x', pady=(0, 8), before=frame)
 
     def _sync_gear_summaries(self):
         exe = Path(self.vars['exe'].get().strip()) if self.vars.get('exe') else Path()
@@ -997,20 +1035,17 @@ class Launcher(tk.Tk):
                 text=f'{exe_name}  ·  {pb_mod or "no PocketBot mod"}')
         if 'challenge' in self.gear_summaries:
             self.gear_summaries['challenge'].configure(text=exe_name)
+        if 'settings' in self.gear_summaries:
+            self.gear_summaries['settings'].configure(text=exe_name)
 
     def _ensure_mode_ready(self, mode: str):
+        if mode == 'settings' or not self._mode_incomplete(mode):
+            return
+        self._select_mode('settings', prompt=False)
+        self._select_settings_page('general')
         if mode in self._mode_prompted:
-            # Keep Setup open while incomplete; otherwise leave the user's toggle alone.
-            if self._mode_incomplete(mode):
-                self._setup_open = True
-                self._apply_setup_visibility()
             return
         self._mode_prompted.add(mode)
-        if not self._mode_incomplete(mode):
-            self._setup_open = False
-            self._apply_setup_visibility()
-            self._sync_gear_summaries()
-            return
         missing = []
         if not self.vars['exe'].get().strip():
             missing.append('game executable')
@@ -1023,17 +1058,13 @@ class Launcher(tk.Tk):
         if mode == 'pocketbot':
             if hasattr(self, 'pocketbot_tab') and not self.pocketbot_tab.mod_var.get().strip():
                 missing.append('PocketBot mod folder')
-        self._setup_open = True
-        self._apply_setup_visibility()
         if messagebox.askyesno(
-            'Setup required',
+            'Settings',
             'This mode needs a ' + ' and '.join(missing) + '.\n\nBrowse for the game executable now?',
         ):
             self.browse_exe()
-        # Collapse Setup once the required fields are filled.
         if not self._mode_incomplete(mode):
-            self._setup_open = False
-            self._apply_setup_visibility()
+            self._select_mode(mode, prompt=False)
         self._sync_gear_summaries()
 
     def _launch_pocketbot(self):
@@ -1426,7 +1457,7 @@ class Launcher(tk.Tk):
         self._offer_update()
 
     def _check_for_updates(self):
-        """Setup button: always report whether GitHub has a newer release."""
+        """Settings → General: always report whether GitHub has a newer release."""
         self.status('Checking GitHub for a newer PocketBot…')
         self._offer_update(manual=True)
 
@@ -1681,7 +1712,7 @@ class Launcher(tk.Tk):
         exe = Path(self.vars['exe'].get().strip())
         mod = self.vars['mod'].get().strip() or 'pocketbot'
         if not exe.is_file():
-            messagebox.showinfo('Scan skins', 'Set the game executable under Setup first.')
+            messagebox.showinfo('Scan skins', 'Set the game executable under Settings → General first.')
             if on_done:
                 on_done()
             return
@@ -2524,34 +2555,8 @@ class Launcher(tk.Tk):
             if hasattr(self, 'pocketbot_tab'):
                 self.pocketbot_tab.mod_var.set('pocketbot')
                 self.pocketbot_tab.refresh_mod_choices()
-            # If Setup was open for a first-time prompt, collapse once filled.
-            mode = getattr(self, '_mode', 'eraser')
-            if mode in self._mode_prompted and not self._mode_incomplete(mode):
-                self._setup_open = False
-                self._apply_setup_visibility()
             self._sync_gear_summaries()
             self.scan()
-
-    def _pack_player_models_row(self, gear):
-        row = ttk.Frame(gear, style='Panel.TFrame')
-        row.pack(fill='x', padx=12, pady=(0, 10))
-        ttk.Button(row, text='Tastyspleen downloads…', command=self._open_downloads).pack(side='left')
-        ttk.Label(
-            row,
-            text='Maps, models, sounds, textures, and environments from tastyspleen.net.',
-            style='PanelMuted.TLabel',
-        ).pack(side='left', padx=(10, 0))
-
-    def _open_downloads(self):
-        exe = Path(self.vars['exe'].get().strip())
-        if not exe.is_file():
-            messagebox.showinfo('Tastyspleen downloads', 'Set the game executable under Setup first.')
-            return
-        dialog = self._download_dialog
-        if dialog is not None and dialog.window.winfo_exists():
-            dialog.window.lift()
-            return
-        self._download_dialog = ContentPackDialog(self, exe.parent)
 
     def _load_settings(self):
         user = self.lib.state.get('settings', {})
@@ -3423,7 +3428,7 @@ class Launcher(tk.Tk):
             if not mod_name:
                 messagebox.showerror(
                     'Missing PocketBot mod',
-                    'Set the PocketBot mod folder under PocketBot → Setup before using match mode.',
+                    'The pocketbot folder must sit beside the game executable chosen in Settings → General.',
                 )
                 return
         mod_dir = exe.parent / mod_name

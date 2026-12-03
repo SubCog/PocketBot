@@ -1,5 +1,7 @@
 """KMQuake2 detection, downloads-page parsing, and safe extract."""
 import io
+import os
+import stat
 import threading
 import unittest
 import zipfile
@@ -110,6 +112,50 @@ class SetupTests(unittest.TestCase):
             self.assertEqual((root / 'steam_wrapper' / 'quake2.exe').read_bytes(), b'wrap')
             self.assertFalse((root.parent / 'evil.txt').exists())
             self.assertFalse((root / 'baseq2' / 'kmquake2.pk3').exists())
+
+    def test_extract_replaces_a_read_only_leftover(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as archive:
+            archive.writestr('kmquake2_x64.exe', b'64')
+            archive.writestr('gnu.txt', b'new license')
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'baseq2').mkdir()
+            leftover = root / 'gnu.txt'
+            leftover.write_bytes(b'old')
+            os.chmod(leftover, stat.S_IREAD)
+            zip_path = root / 'build.zip'
+            zip_path.write_bytes(buf.getvalue())
+            skipped: list[str] = []
+            engine = extract_engine(
+                zip_path, root, cancel=threading.Event(), progress=lambda *_: None,
+                skipped=skipped,
+            )
+            self.assertEqual(engine.name, 'kmquake2_x64.exe')
+            self.assertEqual(leftover.read_bytes(), b'new license')
+            self.assertEqual(skipped, [])
+
+    def test_extract_skips_one_file_that_cannot_be_replaced(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as archive:
+            archive.writestr('kmquake2_x64.exe', b'64')
+            archive.writestr('gnu.txt', b'license')
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'baseq2').mkdir()
+            # A directory where the zip expects a file cannot be overwritten.
+            (root / 'gnu.txt').mkdir()
+            zip_path = root / 'build.zip'
+            zip_path.write_bytes(buf.getvalue())
+            skipped: list[str] = []
+            engine = extract_engine(
+                zip_path, root, cancel=threading.Event(), progress=lambda *_: None,
+                skipped=skipped,
+            )
+            self.assertEqual(engine.name, 'kmquake2_x64.exe')
+            self.assertEqual((root / 'kmquake2_x64.exe').read_bytes(), b'64')
+            self.assertEqual(skipped, ['gnu.txt'])
+            self.assertTrue((root / 'gnu.txt').is_dir())
 
 
 if __name__ == '__main__':

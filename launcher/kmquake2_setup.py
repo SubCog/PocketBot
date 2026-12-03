@@ -4,8 +4,10 @@ The downloads page lists newest first. PocketBot uses the first win32/64 zip.
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import stat
 import threading
 import zipfile
 from pathlib import Path
@@ -101,15 +103,49 @@ def safe_member(name: str) -> Path | None:
     return Path(*parts)
 
 
-def remove_obsolete_pk3(quake_root: Path) -> list[str]:
-    """Remove the pk3 names this test build's readme says to delete."""
+def _clear_readonly(path: Path) -> None:
+    try:
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+    except OSError:
+        pass
+
+
+def _write_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path) -> None:
+    """Write one zip member, clearing a read-only leftover before a second try."""
+    def copy() -> None:
+        with archive.open(info, 'r') as src, target.open('wb') as out:
+            shutil.copyfileobj(src, out, length=256 * 1024)
+
+    try:
+        copy()
+    except PermissionError:
+        _clear_readonly(target)
+        copy()
+
+
+def remove_obsolete_pk3(quake_root: Path, skipped: list[str] | None = None) -> list[str]:
+    """Remove the pk3 names this test build's readme says to delete.
+
+    A read-only leftover is made writable and tried again. A file that is
+    still locked is left in place and named in skipped.
+    """
     removed = []
     base = Path(quake_root) / 'baseq2'
     for name in OBSOLETE_PK3:
         path = base / name
-        if path.is_file():
+        if not path.is_file():
+            continue
+        try:
             path.unlink()
-            removed.append(name)
+        except PermissionError:
+            _clear_readonly(path)
+            try:
+                path.unlink()
+            except OSError:
+                if skipped is not None:
+                    skipped.append(f'baseq2/{name}')
+                continue
+        removed.append(name)
     return removed
 
 
@@ -119,11 +155,17 @@ def extract_engine(
     *,
     cancel: threading.Event,
     progress,
+    skipped: list[str] | None = None,
 ) -> Path:
-    """Install the zip into the Quake II folder and return the engine to launch."""
+    """Install the zip into the Quake II folder and return the engine to launch.
+
+    One leftover that cannot be replaced, such as a locked gnu.txt, does not
+    stop the rest of the install. skipped receives those relative paths.
+    """
     quake_root = Path(quake_root).resolve()
     if not (quake_root / 'baseq2').is_dir():
         raise KMQuake2Error('Choose the Quake II folder that contains baseq2.')
+    held = skipped if skipped is not None else []
     installed = 0
     try:
         archive = zipfile.ZipFile(zip_path)
@@ -145,13 +187,20 @@ def extract_engine(
                 progress(index, total)
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(info, 'r') as src, target.open('wb') as out:
-                shutil.copyfileobj(src, out, length=256 * 1024)
+            try:
+                _write_member(archive, info, target)
+            except (PermissionError, IsADirectoryError):
+                held.append(relative.as_posix())
+                progress(index, total)
+                continue
             installed += 1
             progress(index, total)
     if installed == 0:
         raise KMQuake2Error('The zip did not contain a KMQuake2 install.')
     found = find_kmquake2(quake_root)
     if found is None:
-        raise KMQuake2Error('The zip did not contain kmquake2.exe or kmquake2_x64.exe.')
+        extra = ''
+        if held:
+            extra = ' Could not replace ' + ', '.join(held[:5]) + '.'
+        raise KMQuake2Error('The zip did not contain kmquake2.exe or kmquake2_x64.exe.' + extra)
     return found
