@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import queue
 import struct
 import threading
 import time
@@ -341,7 +342,22 @@ def install_shared_route(routes: Path, map_name: str, data: bytes) -> str:
     return 'installed'
 
 
-def _http_bytes(url: str, timeout: float, *, data: bytes | None = None, headers: dict | None = None, limit: int = MAX_ROUTE_BYTES) -> tuple[int, bytes]:
+def route_sync_line(done: int, total: int, detail: str, busy: bool) -> str:
+    """Status text for one sync batch. Busy lines keep the word Syncing."""
+    detail = detail.strip()
+    if busy and total:
+        text = f'Syncing routes, {done} of {total}.'
+        if detail:
+            text = f'{text} {detail}'
+        return text
+    if total and not busy:
+        if detail:
+            return f'Route sync finished. {detail}'
+        return 'Route sync finished.'
+    return detail
+
+
+def _http_bytes_once(url: str, timeout: float, *, data: bytes | None = None, headers: dict | None = None, limit: int = MAX_ROUTE_BYTES) -> tuple[int, bytes]:
     req_headers = {'User-Agent': 'PocketBotLauncher/route'}
     if headers:
         req_headers.update(headers)
@@ -355,6 +371,21 @@ def _http_bytes(url: str, timeout: float, *, data: bytes | None = None, headers:
         return int(exc.code), body
     except (URLError, TimeoutError, OSError):
         return 0, b''
+
+
+def _http_bytes(url: str, timeout: float, *, data: bytes | None = None, headers: dict | None = None, limit: int = MAX_ROUTE_BYTES) -> tuple[int, bytes]:
+    """Stop waiting even when a name lookup ignores the socket timeout."""
+    box: dict = {}
+
+    def run() -> None:
+        box['value'] = _http_bytes_once(url, timeout, data=data, headers=headers, limit=limit)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(timeout + 3)
+    if worker.is_alive():
+        return 0, b''
+    return box.get('value', (0, b''))
 
 
 class RouteSync:
@@ -373,6 +404,14 @@ class RouteSync:
         self._session_mark = 0.0
         self._session_dir: Path | None = None
         self._bulk = False
+        self._batch_done = 0
+        self._batch_total = 0
+        self._last_detail = ''
+        self._messages: queue.SimpleQueue = queue.SimpleQueue()
+        try:
+            self.app.after(200, self._pump_status)
+        except Exception:
+            pass
 
     def enabled(self) -> bool:
         var = self.app.vars.get('share_routes')
@@ -425,8 +464,10 @@ class RouteSync:
                 self._pending.append(name)
                 self._events[name] = threading.Event()
                 added += 1
+            if added:
+                self._batch_total += added
         if added:
-            self._status(f'Syncing routes for {added} map{"s" if added != 1 else ""}.')
+            self._publish()
             self._ensure_thread()
             self._wake.set()
 
@@ -552,6 +593,8 @@ class RouteSync:
             event = self._events.get(name)
             if event is not None:
                 event.set()
+            self._batch_done += 1
+        self._publish()
 
     def _fetch_one(self, name: str) -> None:
         try:
@@ -723,7 +766,50 @@ class RouteSync:
         return installed
 
     def _status(self, text: str) -> None:
+        """Queue a status line. Background threads must not call into Tk."""
+        self._publish(text)
+
+    def _publish(self, detail: str = '') -> None:
+        with self._lock:
+            if detail:
+                self._last_detail = detail
+            shown = self._last_detail
+            done = self._batch_done
+            total = self._batch_total
+            busy = bool(self._pending) or bool(self._inflight) or done < total
+            if not busy:
+                self._batch_done = 0
+                self._batch_total = 0
+                self._last_detail = ''
+        text = route_sync_line(done, total, shown, busy)
+        if not text:
+            return
+        self._messages.put((text, busy and total > 0))
+        if threading.current_thread() is threading.main_thread():
+            self._flush_status()
+
+    def _flush_status(self) -> None:
+        latest = None
+        while True:
+            try:
+                latest = self._messages.get_nowait()
+            except queue.Empty:
+                break
+        if latest is None:
+            return
+        text, hold = latest
         try:
-            self.app.after(0, lambda message=text: self.app.status(message))
+            if hold:
+                self.app._route_hold = text
+            else:
+                self.app._route_hold = ''
+            self.app.status_var.set(text)
+        except Exception:
+            pass
+
+    def _pump_status(self) -> None:
+        self._flush_status()
+        try:
+            self.app.after(200, self._pump_status)
         except Exception:
             pass

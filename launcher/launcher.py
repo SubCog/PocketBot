@@ -2620,7 +2620,9 @@ class Launcher(tk.Tk):
                  fg=MUTED, bg=PANEL).pack(anchor='w', padx=15, pady=(0,15))
 
     def status(self, text):
-        self.status_var.set(text)
+        self._plain_status = text
+        hold = getattr(self, '_route_hold', '')
+        self.status_var.set(hold or text)
 
     def browse_exe(self):
         chosen = filedialog.askopenfilename(title='Choose your Quake II engine', filetypes=[('Quake II executable','*.exe'),('All files','*.*')])

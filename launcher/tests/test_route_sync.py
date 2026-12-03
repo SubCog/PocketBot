@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from route_sync import (
+    route_sync_line,
     RouteParseError,
     game_route_dirs,
     install_shared_route,
@@ -148,6 +149,22 @@ class FolderChoiceTests(unittest.TestCase):
         body = route_upload_body(raw)
         self.assertNotIn(0, body)
         self.assertEqual(base64.b64decode(body), raw)
+
+
+class SyncLineTests(unittest.TestCase):
+    def test_progress_stays_on_the_syncing_line(self):
+        self.assertEqual(route_sync_line(0, 216, '', True), 'Syncing routes, 0 of 216.')
+        self.assertEqual(
+            route_sync_line(4, 216, 'Synced q2dm1.', True),
+            'Syncing routes, 4 of 216. Synced q2dm1.',
+        )
+
+    def test_a_finished_batch_says_it_finished(self):
+        self.assertEqual(route_sync_line(216, 216, '', False), 'Route sync finished.')
+        self.assertEqual(
+            route_sync_line(1, 1, 'Could not download the route for q2dm1 (no response).', False),
+            'Route sync finished. Could not download the route for q2dm1 (no response).',
+        )
 
 
 class RealRouteTests(unittest.TestCase):
