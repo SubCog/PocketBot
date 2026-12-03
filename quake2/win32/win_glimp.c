@@ -47,6 +47,11 @@ glwstate_t glw_state;
 
 extern cvar_t *vid_fullscreen;
 extern cvar_t *vid_ref;
+extern qboolean gamma_ramp_applied;
+
+static qboolean gamma_ramp_valid;
+
+void R_KickGamma (int frames);
 
 // Knightmare- added Vic's hardware gammaramp
 WORD original_ramp[3][256];
@@ -77,6 +82,7 @@ void InitGammaRamp (void)
 	else
 		glState.gammaRamp = false;
 
+	gamma_ramp_valid = false;
 	if (glState.gammaRamp)
 		vid_gamma->modified = true;
 }
@@ -110,7 +116,10 @@ void UpdateGammaRamp (void)
 	int	i, o;
 
 	if (!glState.gammaRamp)
+	{
+		gamma_ramp_applied = true;
 		return;
+	}
 	
 	memcpy (gamma_ramp, original_ramp, sizeof(original_ramp));
 
@@ -138,9 +147,11 @@ void UpdateGammaRamp (void)
 		}
 		qwglSetDeviceGammaRamp3DFX (glw_state.hDC, newramp);
 	}*/
-		qwglSetDeviceGammaRamp3DFX (glw_state.hDC, gamma_ramp);
+		gamma_ramp_applied = qwglSetDeviceGammaRamp3DFX (glw_state.hDC, gamma_ramp) ? true : false;
 	else
-		SetDeviceGammaRamp (glw_state.hDC, gamma_ramp);
+		gamma_ramp_applied = SetDeviceGammaRamp (glw_state.hDC, gamma_ramp) ? true : false;
+	if (gamma_ramp_applied)
+		gamma_ramp_valid = true;
 }
 
 void ToggleGammaRamp (qboolean enable)
@@ -153,6 +164,14 @@ void ToggleGammaRamp (qboolean enable)
 
 	if (enable)
 	{
+		/* gamma_ramp is BSS zeros until UpdateGammaRamp fills it. Pushing
+		   that table paints the desktop black. */
+		if (!gamma_ramp_valid)
+		{
+			if (vid_gamma)
+				vid_gamma->modified = true;
+			return;
+		}
 		if (qwglSetDeviceGammaRamp3DFX)
 	/*	{
 			for (j = 0; j < 256; j++) {
@@ -329,6 +348,10 @@ qboolean VID_CreateWindow (int width, int height, dispType_t fullscreen)
 
 	SetForegroundWindow( glw_state.hWnd );
 	SetFocus( glw_state.hWnd );
+
+	/* ShowWindow / SetForegroundWindow can put the desktop ramp back.
+	   Keep reapplying across the first frames once the window is up. */
+	R_KickGamma (30);
 
 	// let the sound and input subsystems know about the new window
 	VID_NewWindow (width, height);
@@ -864,7 +887,6 @@ void GLimp_AppActivate (qboolean active)
 
 	if ( active )
 	{
-		ToggleGammaRamp (true);
 		SetForegroundWindow( glw_state.hWnd );
 		ShowWindow( glw_state.hWnd, SW_RESTORE );
 
@@ -878,6 +900,8 @@ void GLimp_AppActivate (qboolean active)
 			if ( !VID_GetModeInfo (&width, &height, r_mode->integer) )
 			{
 				VID_Printf (PRINT_ALL, "invalid mode\n" );
+				ToggleGammaRamp (true);
+				R_KickGamma (20);
 				return;
 			}
 			
@@ -935,6 +959,10 @@ void GLimp_AppActivate (qboolean active)
 			}
 			desktop_restored = false;
 		}
+		/* After focus and restore, so SW_RESTORE cannot put the desktop
+		   ramp back on top of the one we just pushed. */
+		ToggleGammaRamp (true);
+		R_KickGamma (20);
 	}
 	else
 	{

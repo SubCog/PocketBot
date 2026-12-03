@@ -6,6 +6,8 @@
 #define PB_RESCUE_H
 
 void		PocketBotRescueInit (void);
+/* False when pb_rescue is 0: map actors stay stock and nothing is injected. */
+qboolean	PocketBotRescueEnabled (void);
 void		PocketBotRescueRegister (edict_t *prisoner);
 void		PocketBotRescueInjectFill (void);	/* top-up to pb_rescue_inject_min */
 void		PocketBotRescueFrame (void);

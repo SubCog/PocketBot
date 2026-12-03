@@ -4,17 +4,12 @@ from core import make_launch_config, client_config_lines
 from balance import balanced_starters_preset, PROFILE_048
 
 class ClientSettingsTests(unittest.TestCase):
-    def test_default_sets_fov_wasd_and_mouse_look(self):
+    def test_default_is_unintrusive_except_mouse_look(self):
         cfg = make_launch_config({})
         self.assertIn('set freelook "1"', cfg)
         self.assertIn('set lookspring "0"', cfg)
         self.assertIn('\n+mlook\n', cfg)
-        self.assertIn('set fov "110"', cfg)
-        self.assertIn('bind w "+forward"', cfg)
-        self.assertIn('bind a "+moveleft"', cfg)
-        self.assertIn('bind s "+back"', cfg)
-        self.assertIn('bind d "+moveright"', cfg)
-        for cvar in ('cl_maxfps','r_maxfps','vid_maxfps','sensitivity','cl_run'):
+        for cvar in ('fov','cl_maxfps','r_maxfps','vid_maxfps','sensitivity','cl_run'):
             self.assertNotIn('set ' + cvar + ' ', cfg)
 
     def test_client_options_work_and_do_not_change_game_rules(self):

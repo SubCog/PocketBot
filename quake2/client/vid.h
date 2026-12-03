@@ -42,3 +42,5 @@ void	VID_Init (void);
 void	VID_Shutdown (void);
 void	VID_CheckChanges (void);
 qboolean VID_GetModeInfo (int *width, int *height, int mode);
+/* Reapply the hardware gamma ramp for the next `frames` rendered frames. */
+void	R_KickGamma (int frames);

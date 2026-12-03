@@ -434,9 +434,9 @@ void SP_misc_actor (edict_t *self)
 		return;
 	}
 
-	/* PocketBot: keep actor as a living prisoner (player stand anim) until rescued.
-	   Skip stock target/targetname requirements so map props still appear. */
-	if (PocketBotsEnabled())
+	/* Rescue on: keep the actor as a living prisoner until freed.
+	   Rescue off: stock campaign spawn, so the map is unchanged. */
+	if (PocketBotRescueEnabled())
 	{
 		self->movetype = MOVETYPE_STEP;
 		self->solid = SOLID_BBOX;

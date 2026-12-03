@@ -747,8 +747,7 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 {
 	int		n;
 
-	/* PocketBot: death drops loadout carry. Respawn uses the map kit,
-	   or the kit you entered this map with when loadouts are off. */
+	/* PocketBot: death drops loadout carry — respawn uses map loadout. */
 	if (PocketBotsEnabled () && self && !self->bot_client)
 		PocketBotMarkInventoryCarry (false);
 
@@ -1907,7 +1906,6 @@ void PutClientInServer (edict_t *ent)
 		if (PocketBotShouldKeepInventory (ent))
 		{
 			/* alive map-transfer: keep weapons, ammo, armor, items, health */
-			PocketBotCaptureEntryKit (client);
 		}
 		else
 		{
@@ -1959,8 +1957,7 @@ void PutClientInServer (edict_t *ent)
 // This code was in initclientpersistent but needs ent-> for bot detection
 // AJ - change grapple use from just CTF to dependent on use_hook
 // special case it so that bots still get CTF grapple when hook_offhand set
-	/* Lithium's hook stays off. Capture the Flag still gets the grapple weapon. */
-	if (use_hook->value || ctf->value)
+	if (use_hook->value)
 		client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 1;
 	else
 	{
@@ -2177,9 +2174,6 @@ deathmatch mode, so clear everything out before starting them.
 */
 void ClientBeginDeathmatch (edict_t *ent)
 {
-	if (RouteMapIsCutscene (level.mapname))
-		return;
-
 	G_InitEdict (ent);
 
 	if (ctf->value)
@@ -2249,9 +2243,6 @@ void ClientBegin (edict_t *ent)
 
 	ent->client = game.clients + (ent - g_edicts - 1);
 
-	if (RouteMapIsCutscene (level.mapname))
-		return;
-
 	players[num_players++] = ent;
 	num_clients++;
 
@@ -2267,7 +2258,7 @@ void ClientBegin (edict_t *ent)
 
 // AJ - change grapple use from just CTF to dependent on use_hook
 // special case it so that bots still get CTF grapple when hook_offhand set
-	if (use_hook->value || ctf->value)
+	if (use_hook->value)
 		ent->client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 1;
 	else ent->client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 0;
 
@@ -2630,9 +2621,6 @@ int	last_bot=0;
 void ClientThink (edict_t *ent, usercmd_t *ucmd)
 {
 	gclient_t	*client;
-
-	if (RouteMapIsCutscene (level.mapname))
-		return;
 	edict_t	*other;
 	int		i, j;
 	pmove_t	pm;
@@ -3052,9 +3040,6 @@ void CTFFlagThink(edict_t *ent);
 void ClientBeginServerFrame (edict_t *ent)
 {
 	gclient_t	*client;
-
-	if (RouteMapIsCutscene (level.mapname))
-		return;
 	int			i;
 	int			buttonMask;
 

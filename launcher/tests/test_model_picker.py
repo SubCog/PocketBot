@@ -5,7 +5,7 @@ import tkinter as tk
 import unittest
 
 from model_picker import CheckListPanel
-from pocketbot_tab import _clamp_role_pool, is_ctf_skin, MAX_SAVED_ROLE_SKINS, spawn_count
+from pocketbot_tab import _clamp_role_pool, is_ctf_skin, MAX_SAVED_ROLE_SKINS
 
 
 class CheckListPanelTests(unittest.TestCase):
@@ -80,15 +80,6 @@ class RolePoolClampTests(unittest.TestCase):
         self.assertTrue(is_ctf_skin('male/CTF_Blue'))
         self.assertFalse(is_ctf_skin('alien/alien'))
         self.assertFalse(is_ctf_skin('male/grunt'))
-
-
-class SpawnCountTests(unittest.TestCase):
-    def test_parses_and_clamps_like_the_saved_launch_value(self):
-        self.assertEqual(spawn_count('10', fallback=0, upper=16), 10)
-        self.assertEqual(spawn_count('99', fallback=0, upper=16), 16)
-        self.assertEqual(spawn_count('', fallback=1, upper=16), 0)
-        self.assertEqual(spawn_count('nope', fallback=1, upper=16), 1)
-        self.assertEqual(spawn_count('-3', fallback=0, upper=32), 0)
 
 
 if __name__ == '__main__':

@@ -1,12 +1,10 @@
-import os
 import struct
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
 from core import (Library, read_pak_map_names, write_launch_files, make_launch_args,
-                  make_launch_config, LogInterpreter, replace_file)
+                  make_launch_config, LogInterpreter)
 
 class CoreTests(unittest.TestCase):
     def setUp(self):
@@ -30,27 +28,6 @@ class CoreTests(unittest.TestCase):
         self.assertEqual({r.name for r in records}, {'q2dm1','coolmap','pak_map'})
         self.assertTrue(self.lib.record('q2dm1').route_files)
         self.assertEqual(read_pak_map_names(self.root / 'baseq2' / 'pak0.pak'), {'pak_map'})
-
-    def test_replace_file_waits_out_a_sharing_violation(self):
-        src = self.root / 'library.tmp'
-        dst = self.root / 'library.json'
-        src.write_text('new', encoding='utf-8')
-        dst.write_text('old', encoding='utf-8')
-        real = os.replace
-        calls = {'n': 0}
-
-        def flaky(a, b):
-            calls['n'] += 1
-            if calls['n'] < 3:
-                err = OSError(13, 'locked')
-                err.winerror = 32
-                raise err
-            real(a, b)
-
-        with patch('core.os.replace', flaky), patch('core.time.sleep'):
-            replace_file(src, dst)
-        self.assertEqual(calls['n'], 3)
-        self.assertEqual(dst.read_text(encoding='utf-8'), 'new')
 
     def test_preserves_map_history_and_backup(self):
         (self.root / 'ultra' / 'maps.txt').write_text('original\n')

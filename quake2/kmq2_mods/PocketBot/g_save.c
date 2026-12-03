@@ -282,20 +282,21 @@ void InitGame (void)
 	bob_pitch = gi.cvar ("bob_pitch", "0.002", 0);
 	bob_roll = gi.cvar ("bob_roll", "0.002", 0);
 
-	// AJ - the "fun" grappling hook stuff
-	sk_hook_is_homing     = gi.cvar ("sk_hook_is_homing", "1", CVAR_SERVERINFO);
-	sk_hook_homing_radius = gi.cvar ("sk_hook_homing_radius", "200", CVAR_SERVERINFO);
-	sk_hook_homing_factor = gi.cvar ("sk_hook_homing_factor", "5", CVAR_SERVERINFO);
-	sk_hook_players       = gi.cvar ("sk_hook_players", "1", CVAR_SERVERINFO);
-//	sk_hook_sky           = gi.cvar ("sk_hook_sky", "1", CVAR_SERVERINFO);
-	sk_hook_min_length    = gi.cvar ("sk_hook_min_length", "20", CVAR_SERVERINFO);
-	sk_hook_max_length    = gi.cvar ("sk_hook_max_length", "2000", CVAR_SERVERINFO);
-	sk_hook_pull_speed    = gi.cvar ("sk_hook_pull_speed", "80", CVAR_SERVERINFO);
-	sk_hook_fire_speed    = gi.cvar ("sk_hook_fire_speed", "2000", CVAR_SERVERINFO);
-	sk_hook_messages      = gi.cvar ("sk_hook_messages", "1", CVAR_SERVERINFO);
-	sk_hook_vampirism     = gi.cvar ("sk_hook_vampirism", "0", CVAR_SERVERINFO);
-	sk_hook_vampire_ratio = gi.cvar ("sk_hook_vampire_ratio", "0.5", CVAR_SERVERINFO);
-	// end AJ
+	/* Not serverinfo. The 512-byte info string was overflowing, and every
+	   status query printed "Info string length exceeded" for each key that
+	   did not fit. The game still reads these cvars directly. */
+	sk_hook_is_homing     = gi.cvar ("sk_hook_is_homing", "1", 0);
+	sk_hook_homing_radius = gi.cvar ("sk_hook_homing_radius", "200", 0);
+	sk_hook_homing_factor = gi.cvar ("sk_hook_homing_factor", "5", 0);
+	sk_hook_players       = gi.cvar ("sk_hook_players", "1", 0);
+//	sk_hook_sky           = gi.cvar ("sk_hook_sky", "1", 0);
+	sk_hook_min_length    = gi.cvar ("sk_hook_min_length", "20", 0);
+	sk_hook_max_length    = gi.cvar ("sk_hook_max_length", "2000", 0);
+	sk_hook_pull_speed    = gi.cvar ("sk_hook_pull_speed", "80", 0);
+	sk_hook_fire_speed    = gi.cvar ("sk_hook_fire_speed", "2000", 0);
+	sk_hook_messages      = gi.cvar ("sk_hook_messages", "1", 0);
+	sk_hook_vampirism     = gi.cvar ("sk_hook_vampirism", "0", 0);
+	sk_hook_vampire_ratio = gi.cvar ("sk_hook_vampire_ratio", "0.5", 0);
 
 	// bot commands
 	pocketbots = gi.cvar ("pocketbots", "0", CVAR_LATCH|CVAR_SERVERINFO);

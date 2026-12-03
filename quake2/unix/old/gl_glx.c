@@ -843,6 +843,10 @@ void UpdateGammaRamp (void)
 	gamma.green = oldgamma.green * g;
 	gamma.blue = oldgamma.blue * g;
 	XF86VidModeSetGamma(dpy, scrnum, &gamma);
+	{
+		extern qboolean gamma_ramp_applied;
+		gamma_ramp_applied = true;
+	}
 }
 
 char *Sys_GetClipboardData (void)

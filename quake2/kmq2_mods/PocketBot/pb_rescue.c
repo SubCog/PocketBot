@@ -31,6 +31,7 @@ typedef struct
 
 static pb_rescue_prisoner_t	pb_rescue_list[MAX_PB_RESCUE_SPOTS];
 static int					pb_rescue_count;
+static cvar_t				*pb_rescue;
 static cvar_t				*pb_rescue_skins;
 static cvar_t				*pb_rescue_names;
 static cvar_t				*pb_rescue_lives;
@@ -73,6 +74,8 @@ void PocketBotRescueInit (void)
 	pb_rescue_count = 0;
 	pb_rescue_skin_cursor = 0;
 	pb_rescue_name_cursor = 0;
+	/* 1 = prisoners become rescue bots and inject may add more. 0 = stock campaign. */
+	pb_rescue = gi.cvar ("pb_rescue", "1", CVAR_ARCHIVE);
 	pb_rescue_skins = gi.cvar ("pb_rescue_skins", "male/grunt", CVAR_ARCHIVE);
 	/* Empty = built-in callsign pool; semicolon/comma list overrides. */
 	pb_rescue_names = gi.cvar ("pb_rescue_names", "", CVAR_ARCHIVE);
@@ -81,6 +84,16 @@ void PocketBotRescueInit (void)
 	pb_rescue_health = gi.cvar ("pb_rescue_health", "100", CVAR_ARCHIVE);
 	/* 0 = no random fill; N = ensure at least N live prisoners after map load. */
 	pb_rescue_inject_min = gi.cvar ("pb_rescue_inject_min", "0", CVAR_ARCHIVE);
+}
+
+qboolean PocketBotRescueEnabled (void)
+{
+	if (!PocketBotsEnabled ())
+		return false;
+	/* Before init, keep the historical default (rescues on). */
+	if (!pb_rescue)
+		return true;
+	return pb_rescue->value != 0.0f;
 }
 
 qboolean PocketBotIsCaptured (edict_t *bot)
@@ -359,6 +372,8 @@ void PocketBotRescueRegister (edict_t *prisoner)
 	char					skin[64];
 	char					name[16];
 
+	if (!PocketBotRescueEnabled ())
+		return;
 	if (!prisoner || !prisoner->inuse)
 		return;
 	/* Pools are not rescue spots. The floor trace falls through water, and
@@ -388,11 +403,6 @@ void PocketBotRescueRegister (edict_t *prisoner)
 	slot->display_slot = PocketBotAllocDisplaySlot ();
 
 	PocketBotDressPrisoner (prisoner, slot->skin, slot->display_slot);
-
-	gi.dprintf ("PocketBot: registered prisoner %s as %s (%s) slot=%d at %s\n",
-		prisoner->classname ? prisoner->classname : "?",
-		slot->name, slot->skin, slot->display_slot,
-		vtos (prisoner->s.origin));
 }
 
 static int PocketBotRescueLiveCount (void)
@@ -562,7 +572,7 @@ void PocketBotRescueInjectFill (void)
 	float	radius;
 	float	yaw;
 
-	if (!PocketBotsEnabled ())
+	if (!PocketBotRescueEnabled ())
 		return;
 	if (!pb_rescue_inject_min)
 		return;
@@ -578,10 +588,7 @@ void PocketBotRescueInjectFill (void)
 	have = PocketBotRescueLiveCount ();
 	need = want - have;
 	if (need <= 0)
-	{
-		gi.dprintf ("PocketBot: rescue inject skipped (have %d, want %d)\n", have, want);
 		return;
-	}
 
 	nbase = PocketBotInjectGatherBases (bases, PB_INJECT_MAX_CANDS, startpad);
 	if (nbase < 1)
@@ -613,9 +620,6 @@ void PocketBotRescueInjectFill (void)
 
 		added++;
 	}
-
-	gi.dprintf ("PocketBot: rescue inject added %d (now %d live, want %d)\n",
-		added, PocketBotRescueLiveCount (), want);
 }
 
 /*
@@ -1047,7 +1051,6 @@ static qboolean PocketBotConvertPrisoner (edict_t *prisoner, edict_t *human)
 	/* Name + skin stick across stow/deploy and map carry. */
 	PocketBotApplyIdentity (bot, name, skin);
 	PocketBotWakeCaptured (bot, human);
-	gi.dprintf ("PocketBot: rescued %s (%s) at %s\n", name, skin, vtos (origin));
 	return true;
 }
 
@@ -1137,7 +1140,7 @@ void PocketBotRescueFrame (void)
 	edict_t	*slot_ent;
 	int		i;
 
-	if (!PocketBotsEnabled ())
+	if (!PocketBotRescueEnabled ())
 		return;
 
 	/* Keep captive skins visible even if a bot later occupies a display slot. */

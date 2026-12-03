@@ -810,8 +810,6 @@ qboolean PocketBotSpawnClearOfPlayers (edict_t *bot)
 	if (!PocketBotRelocateBot (bot, human))
 		return false;
 
-	gi.dprintf ("PocketBot: moved %s off an occupied spawn spot\n",
-		bot->client ? bot->client->pers.netname : "bot");
 	return true;
 }
 
@@ -873,11 +871,7 @@ static void PocketBotUnstickUpdate (edict_t *bot)
 		return;
 
 	if (PocketBotRelocateBot (bot, human))
-	{
 		pb_overlap_since[idx] = 0;
-		gi.dprintf ("PocketBot: unstuck %s (was overlapping another player)\n",
-			bot->client ? bot->client->pers.netname : "bot");
-	}
 }
 
 static void PocketBotDeployOne (edict_t *bot, edict_t *human, int slot, qboolean fx)
@@ -1118,9 +1112,6 @@ void PocketBotBreachTeleport (edict_t *bot)
 			bot->s.event = 0;
 			gi.linkentity (bot);
 		}
-		if (!(bot->flags & FL_POCKETBOT_DORMANT))
-			gi.dprintf ("PocketBot: enemy tether recall %s\n",
-				bot->client ? bot->client->pers.netname : "bot");
 		return;
 	}
 
@@ -1129,8 +1120,6 @@ void PocketBotBreachTeleport (edict_t *bot)
 		return;
 
 	PocketBotDeployOne (bot, human, 0, true);
-	gi.dprintf ("PocketBot: tether recall %s\n",
-		bot->client ? bot->client->pers.netname : "bot");
 }
 
 void PocketBotBreachRecall (edict_t *bot)

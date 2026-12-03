@@ -1617,7 +1617,7 @@ got_goal:
 
 			// grapple?
 			if ((self->goalentity->node_type == NODE_GRAPPLE) //&& (self->goalentity->s.origin[2] <= PathToEnt_Node->s.origin[2]))
-				&& (use_hook->value || sk_hook_offhand->value || ctf->value))
+				&& (use_hook->value || sk_hook_offhand->value))
 			{
 				// find the target point, and face towards it
 				VectorScale(self->goalentity->velocity, 8000, org);
@@ -1982,7 +1982,7 @@ gotvel:
 						// use grapple to get there faster?
 
 // AJ changed line to reflect the two new CVAR's
-						else if (		(use_hook->value || sk_hook_offhand->value || ctf->value)
+						else if (		(use_hook->value || sk_hook_offhand->value)
 //						else if (		(grapple->value || ctf->value)
 									&&	(bot_tarzan->value || (goal->item && goal->item->pickup == CTFPickup_Flag) /*CarryingFlag(self)*/)
 									&&	((self->waterlevel > 2) || (self->last_enemy_sight < (level.time - 1)) || !self->enemy || (entdist(self, self->enemy) > 512))

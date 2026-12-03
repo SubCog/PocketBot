@@ -95,7 +95,9 @@ int GLimp_SetMode (int *pwidth, int *pheight, int mode, dispType_t fullscreen)
 
 void UpdateGammaRamp (void)
 {
+	extern qboolean gamma_ramp_applied;
 	/* Unsupported in 2021 */
+	gamma_ramp_applied = true;
 }
 
 char *Sys_GetClipboardData (void)

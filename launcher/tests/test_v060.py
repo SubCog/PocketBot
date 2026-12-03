@@ -4,8 +4,7 @@ from pathlib import Path
 import unittest
 from balance import balanced_starters_preset, mirror_bot_damage, PROFILE_048
 from core import (Library, make_launch_config, map_author, parse_readme_author, bsp_author,
-                   bsp_credit, title_author, author_menu_entries, library_menu_entries,
-                   map_library_category, lookup_tastyspleen_author)
+                   bsp_credit, title_author, author_menu_entries, lookup_tastyspleen_author)
 
 
 def fake_bsp(author=None, message=None):
@@ -98,17 +97,6 @@ class AuthorTests(unittest.TestCase):
         self.assertEqual(author_menu_entries(names, 'zzz'), [])
         self.assertEqual(author_menu_entries(names, '', ['the gimp']),
                          ['All authors', 'the gimp', 'Le Ray', 'Maric'])
-        self.assertEqual(map_library_category('q2dm1'), 'Stock Q2 deathmatch')
-        self.assertEqual(map_library_category('q2dm8'), 'Stock Q2 deathmatch')
-        self.assertIsNone(map_library_category('base1'))
-        self.assertEqual(map_library_category('base64'), '64-player')
-        self.assertEqual(map_library_category('city64'), '64-player')
-        self.assertIsNone(map_library_category('q2dm1a'))
-        menu = library_menu_entries(names, '', ['the gimp'])
-        self.assertEqual(menu[:4], ['All maps', 'Stock Q2 deathmatch', '64-player', 'the gimp'])
-        self.assertEqual(library_menu_entries(names, '64'), ['64-player'])
-        self.assertEqual(library_menu_entries(names, 'stock'), ['Stock Q2 deathmatch'])
-        self.assertEqual(library_menu_entries(names, 'ray'), ['Le Ray'])
         self.assertEqual(bsp_author(fake_bsp(message='Hijack! by TIGEReye{PaGaN}')), 'TIGEReye{PaGaN}')
         colored = ''.join(chr(ord(c) | 128) for c in 'Maric')
         self.assertEqual(title_author('Arena by ' + colored), 'Maric')

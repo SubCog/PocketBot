@@ -1,9 +1,8 @@
-"""PocketBot mode pages: Campaign, Squad Companions, Rescue bots, Enemy bots."""
+"""PocketBot mode pages: Campaign, Squad Companions, Rescued bots, Enemy bots."""
 from __future__ import annotations
 
 import json
 import subprocess
-import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, filedialog, messagebox, simpledialog
@@ -19,7 +18,6 @@ from bot_roster import (
     coerce_skin_list,
 )
 from bot_selection_panel import BotSelectionPanel
-from loading_cover import LoadingCover
 from loadouts_cfg import (
     LoadoutDocument, LoadoutItem, parse_loadouts, write_loadouts, safe_map_token,
     LOADOUT_WEAPONS, LOADOUT_AMMO, LOADOUT_ARMOR, WEAPON_AMMO,
@@ -58,34 +56,10 @@ MAX_SAVED_ROLE_SKINS = 256
 MAX_COMPANIONS_STORED = 400
 
 
-def read_mod_files(game_root: Path, mod: str) -> tuple[LoadoutDocument, set[str], list[str]]:
-    """Read loadouts, rescue marks, and installed skins. No Tk calls."""
-    doc = LoadoutDocument()
-    cfg = game_root / mod / 'loadouts.cfg'
-    if cfg.is_file():
-        doc = parse_loadouts(cfg.read_text(encoding='utf-8', errors='replace'))
-    rescue: set[str] = set()
-    maps = doc.all_maps()
-    if maps:
-        rescue = {name.casefold() for name in find_rescue_maps(game_root, mod, maps)}
-    skins = list_installed_skins(game_root, mod)
-    return doc, rescue, skins
-
-
 def is_ctf_skin(skin: str) -> bool:
     """True for team CTF skins (ctf_r / ctf_b / *ctf*)."""
     tail = str(skin).partition('/')[2] or str(skin)
     return 'ctf' in tail.casefold()
-
-
-def spawn_count(text: str, *, fallback: int, upper: int) -> int:
-    """Parse a spawn field the same way it is saved for launch."""
-    try:
-        raw = str(text).strip()
-        value = int(raw) if raw else 0
-    except ValueError:
-        return fallback
-    return max(0, min(upper, value))
 
 
 def _clamp_role_pool(models, skins) -> tuple[set[str], set[str], bool]:
@@ -114,11 +88,6 @@ class PocketBotTab:
         self._selected_map = ''
         self._icon_photo = None
         self._ready = False
-        self._files_loading = False
-        self._load_gen = 0
-        self._skin_gen = 0
-        self._skin_done = None
-        self._file_callbacks: list = []
         self._save_prefs_after = None
         self._campaign_watch = None  # freeplay map-clear progress watch
         scope = normalize_scope_label(self.data_dir, self.prefs.get('companion_scope'), 'squad')
@@ -128,7 +97,7 @@ class PocketBotTab:
             'rescue': normalize_scope_label(self.data_dir, self.prefs.get('rescue_scope'), 'rescue'),
             'enemy': normalize_scope_label(self.data_dir, self.prefs.get('enemy_scope'), 'enemy'),
         }
-        self.mod_var = tk.StringVar(value='pocketbot')
+        self.mod_var = tk.StringVar(value=self.prefs.get('pocketbot_mod', 'PocketBot'))
         self._build()
         self._load_companions()
         # Defer PAK/skin scans until the window has painted / this tab is opened.
@@ -139,9 +108,6 @@ class PocketBotTab:
         for role in ('squad', 'rescue', 'enemy'):
             self._update_role_visibility(role)
             self._refresh_role(role)
-            panel = self.panels.get(role)
-            if panel is not None:
-                panel.begin_loading('Loading skins…')
         if self._prefs_trimmed:
             try:
                 self.app.status(
@@ -150,38 +116,12 @@ class PocketBotTab:
             except Exception:
                 pass
 
-    def ensure_ready(self, on_done=None):
-        """Read campaign maps and skins once the game path is known.
-
-        Opening on Campaign Coop calls this while the window is still being
-        built, before saved settings restore the game executable. Marking that
-        attempt done left the campaign map list empty. The maps box keeps its
-        spinner until a later call actually reads loadouts.cfg.
-        """
+    def ensure_ready(self):
+        """Finish expensive mod/skin discovery after first paint."""
         if self._ready:
-            if on_done:
-                on_done()
             return
-        if self._files_loading:
-            if on_done:
-                self._file_callbacks.append(on_done)
-            return
-        exe = self.app.vars.get('exe')
-        if exe is None or not Path(exe.get().strip()).is_file():
-            if on_done:
-                on_done()
-            return
-        if on_done:
-            self._file_callbacks.append(on_done)
-        self._start_file_load()
-
-    def release_loading(self):
-        """Drop the spinners when there is no game folder to read."""
-        if self._files_loading:
-            return
-        self._maps_cover.hide()
-        for panel in self.panels.values():
-            panel.end_loading()
+        self._ready = True
+        self.refresh_mod_choices(reload_files=True)
 
     def _build(self):
         self._init_vars()
@@ -206,18 +146,27 @@ class PocketBotTab:
             if self.show_chrome:
                 mod_row = ttk.Frame(host)
                 mod_row.pack(fill='x', pady=(0, 10))
-                ttk.Label(mod_row, text='MOD  pocketbot').pack(side='left')
+                ttk.Label(mod_row, text='POCKETBOT MOD FOLDER').pack(side='left')
+                self.mod_combo = ttk.Combobox(mod_row, textvariable=self.mod_var, width=28)
+                self.mod_combo.pack(side='left', padx=(10, 6))
+                ttk.Button(mod_row, text='Refresh', command=self.refresh_mod_choices).pack(side='left', padx=(0, 6))
+            else:
+                self.mod_combo = ttk.Combobox(host, textvariable=self.mod_var, width=28)
             notebook = ttk.Notebook(host)
             notebook.pack(fill='both', expand=True)
+
+        # Hidden combo when the shell owns Setup gear (parent is already the notebook).
+        if isinstance(self.parent, ttk.Notebook):
+            self.mod_combo = ttk.Combobox(self.parent, textvariable=self.mod_var, width=28)
 
         self.campaign_page = ttk.Frame(notebook)
         self.squad_page = ttk.Frame(notebook)
         self.rescue_page = ttk.Frame(notebook)
         self.enemy_page = ttk.Frame(notebook)
         notebook.add(self.campaign_page, text='  CAMPAIGN  ')
-        notebook.add(self.squad_page, text='  SQUAD COMPANIONS (0)  ')
-        notebook.add(self.rescue_page, text='  RESCUE BOTS (0)  ')
-        notebook.add(self.enemy_page, text='  ENEMY BOTS (0)  ')
+        notebook.add(self.squad_page, text='  SQUAD COMPANIONS  ')
+        notebook.add(self.rescue_page, text='  RESCUED BOTS  ')
+        notebook.add(self.enemy_page, text='  ENEMY BOTS  ')
         self.notebook = notebook
 
         self._build_campaign_page(self.campaign_page)
@@ -234,7 +183,6 @@ class PocketBotTab:
             value=DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_rescue_skill', skill_val))])
         self.enemy_skill_var = tk.StringVar(
             value=DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_enemy_skill', skill_val))])
-        self.apply_loadouts_var = tk.IntVar(value=1 if int(self.prefs.get('apply_loadouts', 1)) else 0)
         self.friendly_fire_var = tk.IntVar(value=int(self.prefs.get('friendly_fire', 0)))
         self.no_falling_var = tk.IntVar(value=int(self.prefs.get('no_falling_damage', 0)))
         self.maxclients_var = tk.StringVar(value=str(self.prefs.get('maxclients', 32)))
@@ -245,6 +193,7 @@ class PocketBotTab:
             value=str(self.prefs.get('pb_max_deployed_rescue', 4)))
         self.leash_var = tk.StringVar(value=str(self.prefs.get('pb_leash_level', 3)))
         self.breach_var = tk.StringVar(value=str(self.prefs.get('pb_tether_breach_time', 7)))
+        self.rescue_enabled_var = tk.IntVar(value=1 if int(self.prefs.get('pb_rescue', 1) or 0) else 0)
         self.lives_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_lives', 1)))
         self.rhealth_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_health', 100)))
         self.inject_min_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_inject_min', 1)))
@@ -342,28 +291,13 @@ class PocketBotTab:
         self._skill_row(
             maps_panel, 'CAMPAIGN DIFFICULTY', self.skill_var,
             hint='Strogg monsters / map spawn difficulty only. Bot combat skill lives on the Squad, Rescue, and Enemy tabs.')
-        ttk.Checkbutton(
-            maps_panel, text='Use map loadouts',
-            variable=self.apply_loadouts_var,
-            style='Panel.TCheckbutton',
-            command=self.save_prefs,
-        ).pack(anchor='w', padx=12, pady=(0, 2))
-        tk.Label(
-            maps_panel,
-            text='On: each map starts from its kit, and a new gun stays on later maps. Off: start with the blaster and keep only weapons you pick up. Dying puts back the kit you entered the map with.',
-            bg=PANEL, fg=MUTED, wraplength=420, justify='left',
-        ).pack(anchor='w', padx=12, pady=(0, 8))
         tk.Label(maps_panel, text='CAMPAIGN MAPS', bg=PANEL, fg=INK,
                  font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(0, 4))
         tk.Label(maps_panel, text='★ chapter start (carry 0)   † has rescuable soldiers',
                  bg=PANEL, fg=MUTED).pack(anchor='w', padx=12, pady=(0, 6))
-        tree_host = ttk.Frame(maps_panel, style='Panel.TFrame')
-        tree_host.pack(fill='both', expand=True, padx=10, pady=(0, 10))
-        self.map_tree = ttk.Treeview(tree_host, show='tree', selectmode='browse', height=18)
-        self.map_tree.pack(fill='both', expand=True)
+        self.map_tree = ttk.Treeview(maps_panel, show='tree', selectmode='browse', height=18)
+        self.map_tree.pack(fill='both', expand=True, padx=10, pady=(0, 10))
         self.map_tree.bind('<<TreeviewSelect>>', self._on_map_select)
-        self._maps_cover = LoadingCover(tree_host, 'Loading maps…')
-        self._maps_cover.show()
 
         lo_panel = ttk.Frame(body, style='Panel.TFrame')
         lo_panel.grid(row=0, column=1, sticky='nsew', padx=(0, 10))
@@ -460,7 +394,6 @@ class PocketBotTab:
             on_select_bot=lambda r=role: self._preview_role_skin(r),
             on_select_all_bots=lambda r=role: self._set_role_bots_enabled(r, True),
             on_unselect_all_bots=lambda r=role: self._set_role_bots_enabled(r, False),
-            on_roster_changed=lambda r=role: self._on_role_roster_changed(r),
             roster_expanded=bool(self.prefs.get(expanded_pref, 0)),
         )
         panel.grid(row=0, column=0, sticky='nsew')
@@ -479,7 +412,6 @@ class PocketBotTab:
                              font=('Segoe UI', 12), justify='center')
         bot_entry.pack(anchor='w', pady=(4, 0), ipady=4)
         self.bot_num_var.trace_add('write', lambda *_: self.refresh_companions())
-        self.bot_num_var.trace_add('write', lambda *_: self._update_role_tab('squad'))
         ttk.Label(count_row, text='Max deployed (0=unlimited)',
                   style='PanelMuted.TLabel').pack(anchor='w', pady=(10, 0))
         tk.Entry(count_row, textvariable=self.max_deployed_squad_var, width=5,
@@ -501,7 +433,7 @@ class PocketBotTab:
         )):
             ttk.Label(grid, text=label, style='PanelMuted.TLabel').grid(row=i, column=0, sticky='w', pady=3)
             ttk.Entry(grid, textvariable=var, width=8).grid(row=i, column=1, sticky='w', padx=8, pady=3)
-        tk.Label(settings, text='+ and - adjust the tether in-game.',
+        tk.Label(settings, text='F7/F8 adjust leash in-game.',
                  bg=PANEL, fg=MUTED, wraplength=200, justify='left').pack(anchor='w', padx=12, pady=(0, 12))
 
         panel = self._attach_selection_panel(
@@ -520,13 +452,14 @@ class PocketBotTab:
 
     def _build_rescue_page(self, page: ttk.Frame):
         settings, right = self._role_page_shell(page)
-        top = ttk.Frame(settings, style='Panel.TFrame')
-        top.pack(fill='x', padx=12, pady=(10, 4))
-        ttk.Label(top, text='Min rescues per level', style='PanelMuted.TLabel').grid(
-            row=0, column=0, sticky='w', pady=3)
-        ttk.Entry(top, textvariable=self.inject_min_var, width=8).grid(
-            row=0, column=1, sticky='w', padx=8, pady=3)
-        self.inject_min_var.trace_add('write', lambda *_: self._update_role_tab('rescue'))
+        ttk.Checkbutton(
+            settings, text='Enable rescue bots', variable=self.rescue_enabled_var,
+            style='Panel.TCheckbutton').pack(anchor='w', padx=12, pady=(10, 2))
+        tk.Label(
+            settings,
+            text='Off plays straight squad coop. Map actors and prisoners stay as the '
+                 'campaign placed them, and no extra prisoners are added.',
+            bg=PANEL, fg=MUTED, wraplength=200, justify='left').pack(anchor='w', padx=12, pady=(0, 6))
         self._skill_row(
             settings, 'RESCUE SKILL', self.rescue_skill_var,
             hint='Combat skill for freed prisoners once they join as rescue bots.')
@@ -537,6 +470,7 @@ class PocketBotTab:
         for i, (label, var) in enumerate((
             ('Rescue lives (0=unlimited)', self.lives_var),
             ('Rescue health (0=invuln, max 9999)', self.rhealth_var),
+            ('Min rescues per level', self.inject_min_var),
             ('Max deployed (0=unlimited)', self.max_deployed_rescue_var),
         )):
             ttk.Label(grid, text=label, style='PanelMuted.TLabel').grid(row=i, column=0, sticky='w', pady=3)
@@ -568,7 +502,6 @@ class PocketBotTab:
         )):
             ttk.Label(grid, text=label, style='PanelMuted.TLabel').grid(row=i, column=0, sticky='w', pady=3)
             ttk.Entry(grid, textvariable=var, width=8).grid(row=i, column=1, sticky='w', padx=8, pady=3)
-        self.enemy_num_var.trace_add('write', lambda *_: self._update_role_tab('enemy'))
         self._skill_row(
             settings, 'ENEMY SKILL', self.enemy_skill_var,
             hint='Combat skill for hostile Eraser bots (`pb_enemy_skill`).')
@@ -596,10 +529,13 @@ class PocketBotTab:
         self.enemy_summary = panel.summary
 
     def mod_choices(self) -> list[str]:
-        return ['pocketbot']
+        try:
+            return list(self.mod_combo.cget('values') or ())
+        except tk.TclError:
+            return []
 
     def _apply_prefs_to_vars(self):
-        self.mod_var.set('pocketbot')
+        self.mod_var.set(self.prefs.get('pocketbot_mod', 'PocketBot'))
         skill_val = clamp_skill(self.prefs.get('skill', 1))
         self.skill_var.set(DIFFICULTY_LABELS[skill_val])
         self.squad_skill_var.set(DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_squad_skill', skill_val))])
@@ -610,7 +546,6 @@ class PocketBotTab:
         self.enemy_lives_var.set(str(self.prefs.get('pb_enemy_lives', 1)))
         self.enemy_health_var.set(str(self.prefs.get('pb_enemy_health', 100)))
         self.enemy_pickup_var.set(1 if int(self.prefs.get('pb_enemy_pickup', 1)) else 0)
-        self.apply_loadouts_var.set(1 if int(self.prefs.get('apply_loadouts', 1)) else 0)
         self.friendly_fire_var.set(int(self.prefs.get('friendly_fire', 0)))
         self.no_falling_var.set(int(self.prefs.get('no_falling_damage', 0)))
         self.maxclients_var.set(str(self.prefs.get('maxclients', 32)))
@@ -620,6 +555,7 @@ class PocketBotTab:
         self.bot_num_var.set(str(self.prefs.get('bot_num', 3)))
         self.leash_var.set(str(self.prefs.get('pb_leash_level', 3)))
         self.breach_var.set(str(self.prefs.get('pb_tether_breach_time', 7)))
+        self.rescue_enabled_var.set(1 if int(self.prefs.get('pb_rescue', 1) or 0) else 0)
         self.lives_var.set(str(self.prefs.get('pb_rescue_lives', 1)))
         self.rhealth_var.set(str(self.prefs.get('pb_rescue_health', 100)))
         self.inject_min_var.set(str(self.prefs.get('pb_rescue_inject_min', 1)))
@@ -656,17 +592,23 @@ class PocketBotTab:
         self._refresh_enemy_summary()
 
     def requested_bot_num(self) -> int:
-        return spawn_count(self.bot_num_var.get(), fallback=0, upper=32)
+        try:
+            return max(0, min(32, int(self.bot_num_var.get().strip() or 0)))
+        except ValueError:
+            return 0
 
     def collect_prefs(self) -> dict:
         prefs = dict(DEFAULT_PREFS)
         prefs.update(self.prefs)
-        prefs['pocketbot_mod'] = 'pocketbot'
+        prefs['pocketbot_mod'] = self.mod_var.get().strip() or 'PocketBot'
         prefs['skill'] = skill_from_label(self.skill_var.get())
         prefs['pb_squad_skill'] = skill_from_label(self.squad_skill_var.get())
         prefs['pb_rescue_skill'] = skill_from_label(self.rescue_skill_var.get())
         prefs['pb_enemy_skill'] = skill_from_label(self.enemy_skill_var.get())
-        prefs['pb_enemy_num'] = spawn_count(self.enemy_num_var.get(), fallback=0, upper=16)
+        try:
+            prefs['pb_enemy_num'] = max(0, min(16, int(self.enemy_num_var.get() or 0)))
+        except ValueError:
+            prefs['pb_enemy_num'] = 0
         try:
             prefs['pb_enemy_leash'] = max(1, min(10, int(self.enemy_leash_var.get() or 3)))
         except ValueError:
@@ -680,7 +622,6 @@ class PocketBotTab:
         except ValueError:
             prefs['pb_enemy_health'] = 100
         prefs['pb_enemy_pickup'] = 1 if self.enemy_pickup_var.get() else 0
-        prefs['apply_loadouts'] = 1 if self.apply_loadouts_var.get() else 0
         prefs['friendly_fire'] = 1 if self.friendly_fire_var.get() else 0
         prefs['no_falling_damage'] = 1 if self.no_falling_var.get() else 0
         try:
@@ -702,9 +643,13 @@ class PocketBotTab:
         prefs['bot_num'] = self.requested_bot_num()
         prefs['pb_leash_level'] = int(self.leash_var.get() or 3)
         prefs['pb_tether_breach_time'] = int(self.breach_var.get() or 7)
+        prefs['pb_rescue'] = 1 if self.rescue_enabled_var.get() else 0
         prefs['pb_rescue_lives'] = int(self.lives_var.get() or 1)
         prefs['pb_rescue_health'] = max(0, min(9999, int(self.rhealth_var.get() or 100)))
-        prefs['pb_rescue_inject_min'] = spawn_count(self.inject_min_var.get(), fallback=1, upper=16)
+        try:
+            prefs['pb_rescue_inject_min'] = max(0, min(16, int(self.inject_min_var.get() or 0)))
+        except ValueError:
+            prefs['pb_rescue_inject_min'] = 1
         rescue_scope = self.rescue_scope_var.get()
         if rescue_scope == SCOPE_Q2_DEFAULTS:
             prefs['pb_rescue_mode'] = 'soldier'
@@ -727,7 +672,7 @@ class PocketBotTab:
         # (e.g. preset row barny/barny — only pine.pcx exists). Repair the pool.
         try:
             exe = Path(self.app.vars['exe'].get().strip())
-            mod = 'pocketbot'
+            mod = (prefs.get('pocketbot_mod') or self.mod_var.get() or 'PocketBot').strip()
             if exe.is_file() and prefs.get('pb_rescue_mode') == 'fun':
                 raw_pool = [p for p in str(prefs.get('pb_rescue_skins', '')).split(';') if p.strip()]
                 fixed = coerce_skin_list(exe.parent, mod, raw_pool)
@@ -786,93 +731,39 @@ class PocketBotTab:
         return path if path.is_dir() else None
 
     def refresh_mod_choices(self, *, reload_files: bool = True):
-        self.mod_var.set('pocketbot')
+        exe = Path(self.app.vars['exe'].get().strip())
+        root = exe.parent if exe.is_file() else None
+        choices = detect_pocketbot_mods(root) if root else []
+        current = self.mod_var.get().strip()
+        if current and current not in choices and choices:
+            self.mod_combo.configure(values=[current] + choices)
+        else:
+            self.mod_combo.configure(values=choices)
+        if not current and choices:
+            preferred = next((c for c in choices if 'pocket' in c.casefold()), None)
+            preferred = preferred or next((c for c in choices if (root / c / 'loadouts.cfg').is_file()), choices[0])
+            self.mod_var.set(preferred)
         if reload_files:
-            self._ready = False
-            self._start_file_load()
+            self.reload_loadouts()
+            self.scan_skins()
 
     def reload_loadouts(self):
-        """Re-read loadouts.cfg. The maps box spins until the list is ready."""
-        self._ready = False
-        self._start_file_load()
-
-    def _start_file_load(self):
-        exe = Path(self.app.vars['exe'].get().strip())
-        mod = self.mod_var.get().strip() or 'pocketbot'
-        if not exe.is_file():
-            self.loadouts = LoadoutDocument()
-            self.rescue_maps = set()
-            self._load_global_enemy_kit()
-            self._rebuild_map_tree()
-            self.release_loading()
-            self._fire_file_callbacks()
-            return
-        self._load_gen += 1
-        self._skin_gen += 1
-        gen = self._load_gen
-        skin_gen = self._skin_gen
-        self._files_loading = True
-        self._maps_cover.show('Loading maps…')
-        for panel in self.panels.values():
-            panel.begin_loading('Loading skins…')
-        root = exe.parent
-
-        def work():
-            error = None
-            doc = LoadoutDocument()
-            rescue: set[str] = set()
-            skins: list[str] = []
+        path = self.mod_dir()
+        if path and (path / 'loadouts.cfg').is_file():
             try:
-                doc, rescue, skins = read_mod_files(root, mod)
+                self.loadouts = parse_loadouts((path / 'loadouts.cfg').read_text(encoding='utf-8', errors='replace'))
             except OSError as exc:
-                error = str(exc)
-            self.app.after(
-                0,
-                lambda g=gen, sg=skin_gen, d=doc, r=rescue, s=skins, e=error:
-                    self._finish_file_load(g, sg, d, r, s, e),
-            )
-
-        threading.Thread(target=work, name='pocketbot-files', daemon=True).start()
-
-    def _finish_file_load(self, gen, skin_gen, doc, rescue, skins, error):
-        if gen != self._load_gen:
-            return
-        self._files_loading = False
-        if error:
-            messagebox.showerror('Loadouts', error)
-            self._maps_cover.hide()
-            for panel in self.panels.values():
-                panel.end_loading()
-            self._fire_file_callbacks()
-            return
-        self.loadouts = doc
-        self.rescue_maps = rescue
+                messagebox.showerror('Loadouts', str(exc))
+                return
+        else:
+            self.loadouts = LoadoutDocument()
+        self._refresh_rescue_flags()
         self._load_global_enemy_kit()
         self._rebuild_map_tree()
-        self._maps_cover.hide()
-        self._ready = True
-        if skin_gen == self._skin_gen:
-            self.installed_skins = skins
-            self._apply_installed_skins()
-            for panel in self.panels.values():
-                panel.end_loading()
-            self._publish_skins(skins)
-            done = self._skin_done
-            self._skin_done = None
-            if done:
-                done()
-        self._fire_file_callbacks()
-
-    def _fire_file_callbacks(self):
-        callbacks = self._file_callbacks
-        self._file_callbacks = []
-        for callback in callbacks:
-            if callback:
-                callback()
 
     def _refresh_rescue_flags(self):
         exe = Path(self.app.vars['exe'].get().strip())
-        mod = self.mod_var.get().strip() or 'pocketbot'
+        mod = self.mod_var.get().strip() or 'PocketBot'
         maps = self.loadouts.all_maps()
         if not exe.is_file() or not maps:
             self.rescue_maps = set()
@@ -898,7 +789,7 @@ class PocketBotTab:
         tree = self.map_tree
         tree.delete(*tree.get_children())
         progress = load_progress(self.data_dir)
-        mod = self.mod_var.get().strip() or 'pocketbot'
+        mod = self.mod_var.get().strip() or 'PocketBot'
         for i, unit in enumerate(self.loadouts.units):
             uid = f'unit-{i}'
             unit_id, _title = unit_key_for_map(
@@ -1444,62 +1335,16 @@ class PocketBotTab:
             return [i for i, bot in enumerate(self.companions) if bot.model.casefold() in wanted]
         return []
 
-    def scan_skins(self, on_done=None):
-        """Re-read installed skins. Model lists spin until that read finishes."""
-        self._skin_done = on_done
+    def scan_skins(self):
         exe = Path(self.app.vars['exe'].get().strip())
-        mod = self.mod_var.get().strip() or 'pocketbot'
+        mod = self.mod_var.get().strip() or 'PocketBot'
         if not exe.is_file():
             self.installed_skins = []
-            self._apply_installed_skins()
-            for panel in self.panels.values():
-                panel.end_loading()
-            done = self._skin_done
-            self._skin_done = None
-            if done:
-                done()
-            return
-        self._skin_gen += 1
-        gen = self._skin_gen
-        for panel in self.panels.values():
-            panel.begin_loading('Loading skins…')
-        root = exe.parent
-
-        def work():
-            error = None
-            skins: list[str] = []
+        else:
             try:
-                skins = list_installed_skins(root, mod)
-            except OSError as exc:
-                error = str(exc)
-            self.app.after(0, lambda g=gen, s=skins, e=error: self._finish_skin_load(g, s, e))
-
-        threading.Thread(target=work, name='pocketbot-skins', daemon=True).start()
-
-    def _finish_skin_load(self, gen, skins, error):
-        if gen != self._skin_gen:
-            return
-        if error:
-            messagebox.showerror('Scan skins', error)
-        self.installed_skins = skins
-        self._apply_installed_skins()
-        for panel in self.panels.values():
-            panel.end_loading()
-        self._publish_skins(skins)
-        done = self._skin_done
-        self._skin_done = None
-        if done:
-            done()
-
-    def _publish_skins(self, skins: list[str]):
-        app = self.app
-        app.installed_skins = list(skins)
-        app._skins_scanned = True
-        app._match_skins_dirty = True
-        if app._bots_tab_visible():
-            app._refresh_match_panel()
-
-    def _apply_installed_skins(self):
+                self.installed_skins = list_installed_skins(exe.parent, mod)
+            except OSError:
+                self.installed_skins = []
         models = self._available_models()
         stock = {m for m in models if m.casefold() in {s.casefold() for s in STOCK}}
         for role in ('squad', 'rescue', 'enemy'):
@@ -1521,8 +1366,6 @@ class PocketBotTab:
         self.refresh_companions()
         self._refresh_rescue_summary()
         self._refresh_enemy_summary()
-        for role in ('squad', 'rescue', 'enemy'):
-            self._update_role_tab(role)
 
     def refresh_companions(self):
         if not hasattr(self, 'bot_list'):
@@ -1654,34 +1497,6 @@ class PocketBotTab:
         self._refresh_role(role)
         self.save_prefs()
 
-    def _role_spawn_count(self, role: str) -> int:
-        if role == 'squad':
-            return self.requested_bot_num()
-        if role == 'rescue':
-            return spawn_count(self.inject_min_var.get(), fallback=1, upper=16)
-        return spawn_count(self.enemy_num_var.get(), fallback=0, upper=16)
-
-    def _update_role_tab(self, role: str) -> None:
-        titles = {
-            'squad': 'SQUAD COMPANIONS',
-            'rescue': 'RESCUE BOTS',
-            'enemy': 'ENEMY BOTS',
-        }
-        pages = {
-            'squad': getattr(self, 'squad_page', None),
-            'rescue': getattr(self, 'rescue_page', None),
-            'enemy': getattr(self, 'enemy_page', None),
-        }
-        page = pages.get(role)
-        notebook = getattr(self, 'notebook', None)
-        if notebook is None or page is None:
-            return
-        text = f'  {titles[role]} ({self._role_spawn_count(role)})  '
-        try:
-            notebook.tab(page, text=text)
-        except tk.TclError:
-            pass
-
     def _refresh_role(self, role: str):
         if role == 'squad':
             self.refresh_companions()
@@ -1689,7 +1504,6 @@ class PocketBotTab:
             self._refresh_rescue_summary()
         else:
             self._refresh_enemy_summary()
-        self._update_role_tab(role)
 
     def _refresh_rescue_summary(self):
         panel = self.panels.get('rescue')
@@ -1795,10 +1609,6 @@ class PocketBotTab:
         self._refresh_role(role)
         self._persist_role_file(role)
 
-    def _on_role_roster_changed(self, role: str):
-        self._refresh_role(role)
-        self._persist_role_file(role)
-
     def _toggle_role_bot(self, role: str, idx: int):
         bots = self._role_bots(role)
         if 0 <= idx < len(bots):
@@ -1817,7 +1627,7 @@ class PocketBotTab:
             return
         bot = bots[items[0]]
         exe = Path(self.app.vars['exe'].get().strip())
-        mod = self.mod_var.get().strip() or 'pocketbot'
+        mod = self.mod_var.get().strip() or 'PocketBot'
         ppm = find_skin_icon_ppm(exe.parent, mod, bot.skin) if exe.is_file() else None
         if not ppm:
             panel.set_icon(text=bot.skin.split('/')[-1])
@@ -1949,14 +1759,6 @@ class PocketBotTab:
 
     def _resolve_pocketbot_exe(self, exe: Path) -> Path | None:
         """Prefer kmquake2.exe beside the selected engine when Yamagi was chosen."""
-        exe = Path(exe)
-        if exe.name.casefold() == 'kmquake2_x64.exe':
-            mod = exe.parent / 'pocketbot'
-            if not (mod / 'kmq2gamex64.dll').is_file():
-                win32 = exe.parent / 'kmquake2.exe'
-                if win32.is_file() and (mod / 'kmq2gamex86.dll').is_file():
-                    self.app.status('kmquake2_x64.exe needs kmq2gamex64.dll. Launching kmquake2.exe so PocketBot loads.')
-                    return win32
         if looks_like_kmquake2(exe):
             return exe
         sibling = exe.parent / 'kmquake2.exe'
@@ -2009,7 +1811,7 @@ class PocketBotTab:
         progress = load_progress(self.data_dir)
         progress = merge_map_clear(
             progress,
-            mod=watch.get('mod') or 'pocketbot',
+            mod=watch.get('mod') or 'PocketBot',
             unit_id=watch.get('unit_id') or '1',
             unit_title=watch.get('unit_title') or 'Unit 1',
             mapname=watch.get('mapname') or '',
@@ -2083,7 +1885,7 @@ class PocketBotTab:
                 raise FileNotFoundError(f'PocketBot mod folder not found: {mod}')
             self._apply_loadout_edits(silent=True, refresh_tree=False)
             bot_num = int(prefs.get('bot_num', self.requested_bot_num()))
-            write_pocketbot_config(mod_dir, prefs, bot_num)
+            write_pocketbot_config(mod_dir, prefs, bot_num, lithium=self.app.get_settings())
             if prefs.get('apply_loadouts', 1):
                 write_loadouts(mod_dir, self.loadouts)
             if prefs.get('apply_companions', 1) and bot_num > 0:
@@ -2138,8 +1940,6 @@ class PocketBotTab:
             self.app.log_interpreter = None
             self.app.log_positions = {}
             self.app.log_remainders = {}
-            if hasattr(self.app, 'route_sync'):
-                self.app.route_sync.prepare([map_name], mod_dir / 'routes')
             self.app.process = subprocess.Popen(args, cwd=exe.parent)
             self.app.status('PocketBot launched: ' + subprocess.list2cmdline(args))
         except (OSError, ValueError) as exc:

@@ -694,6 +694,6 @@ void SP_misc_insane (edict_t *self)
 		self->s.skinnum = rand()%3;
 	}
 
-	if (PocketBotsEnabled())
+	if (PocketBotRescueEnabled ())
 		PocketBotRescueRegister (self);
 }

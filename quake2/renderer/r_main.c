@@ -2252,6 +2252,19 @@ R_BeginFrame
 @@@@@@@@@@@@@@@@@@@@@
 */
 void UpdateGammaRamp (void); // hardware gamma
+qboolean gamma_ramp_applied;
+static int gamma_settle_frames;
+
+void R_KickGamma (int frames)
+{
+	if (frames < 1)
+		return;
+	if (frames > gamma_settle_frames)
+		gamma_settle_frames = frames;
+	if (vid_gamma)
+		vid_gamma->modified = true;
+}
+
 void R_BeginFrame( float camera_separation )
 {
 	qboolean clearColor_modified = false;
@@ -2350,10 +2363,15 @@ void R_BeginFrame( float camera_separation )
 	// update 3Dfx gamma -- it is expected that a user will do a vid_restart
 	// after tweaking this value
 	//
+	if (gamma_settle_frames > 0)
+	{
+		gamma_settle_frames--;
+		if (vid_gamma)
+			vid_gamma->modified = true;
+	}
+
 	if ( vid_gamma->modified )
 	{
-		vid_gamma->modified = false;
-
 		if ( glConfig.rendType == GLREND_VOODOO )
 		{
 			char envbuffer[1024];
@@ -2366,6 +2384,9 @@ void R_BeginFrame( float camera_separation )
 			putenv( envbuffer );
 		}
 		UpdateGammaRamp ();
+		/* Leave modified set when the ramp call fails so the next frame retries. */
+		if (gamma_ramp_applied)
+			vid_gamma->modified = false;
 	}
 
 	GLimp_BeginFrame( camera_separation );

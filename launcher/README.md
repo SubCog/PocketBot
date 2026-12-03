@@ -84,7 +84,7 @@ A standalone **desktop GUI source project** for managing maps, bot routes, play 
 
 **Upgrading from v0.1:** Unzip the new project to a new folder and launch `Start Launcher.bat`. Your map library, favorites, queues and previous settings are preserved in `%APPDATA%\EraserUltraLauncher\library.json` (not stored alongside `launcher.py`). No migration step is needed.
 
-To build a single `PocketBot_Launcher.exe` *on Windows*, run **`Build Windows EXE.bat`**. This requires Python and installs PyInstaller through pip, producing the EXE in the `dist` folder. You can then use the EXE without Python installed (the result is not code-signed). The Linux-based build environment used for this prototype cannot build or validate a Windows EXE.
+To build a single `EraserUltraLauncher.exe` *on Windows*, run **`Build Windows EXE.bat`**. This requires Python and installs PyInstaller through pip, producing the EXE in the `dist` folder. You can then use the EXE without Python installed (the result is not code-signed). The Linux-based build environment used for this prototype cannot build or validate a Windows EXE.
 
 ## New in v0.4: Starting kit, runes, game modes, and map types
 

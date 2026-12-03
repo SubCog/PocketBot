@@ -1003,9 +1003,6 @@ void WriteTrail (void)
 		if (!RouteIdeal_Fill (&pop))
 			memset (&pop, 0, sizeof(pop));
 		TR_FWrite (&pop, sizeof(pop), 1u, trFile);
-		if (pop.ideal >= 2)
-			gi.dprintf ("Route score: %d players (%d-%d), %d bots.\n",
-				pop.ideal, pop.low, pop.high, pop.bots);
 	}
 
 	from = G_Find(NULL, FOFS(classname), flag_path_src_classname);
@@ -1120,7 +1117,6 @@ void WriteTrail (void)
 		gi.dprintf ("\nError creating ZIP file.\nUnable to compress node-table.\n\n");
 #endif	// TRAIL_DIRECT_ZIP_WRITE
 
-	gi.dprintf ("Route-table saved.\n");
 	loaded_trail_flag = true;
 }
 

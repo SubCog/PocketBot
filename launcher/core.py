@@ -7,7 +7,6 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-import errno
 import io
 import json
 import os
@@ -15,29 +14,12 @@ import re
 import random
 import shutil
 import struct
-import sys
-import threading
-import time
 import zipfile
 
 from balance import balance_config_lines
+from lithium import lithium_config_lines
 
-
-def release_version() -> str:
-    """The PocketBot release number, shared with the GitHub release tag."""
-    if getattr(sys, "frozen", False):
-        path = Path(sys.executable).resolve().parent / "VERSION"
-    else:
-        path = Path(__file__).resolve().parent.parent / "VERSION"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        text = ""
-    line = text.strip().splitlines()[0].strip() if text.strip() else ""
-    return line or "0.7.11"
-
-
-APP_VERSION = release_version()
+APP_VERSION = "0.7.0"
 MAP_PATTERN = re.compile(r"^maps/([^/\\]+)\.bsp$", re.IGNORECASE)
 MAP_ID = re.compile(r"^[a-zA-Z0-9_.-]{1,80}$")
 ROUTE_SUFFIXES = (".rt2", ".rt3", ".rtz", ".rte", ".rt")
@@ -171,44 +153,6 @@ def author_menu_entries(names: list[str], query: str, favorites: Optional[list[s
     if query.strip():
         return ordered
     return ['All authors', *ordered]
-
-
-# Map-library groups that sit above author names. Stock deathmatch is the
-# id maps q2dm1–q2dm8. 64-player maps use the same names with a 64 suffix,
-# such as base64 and city64.
-LIBRARY_ALL = 'All maps'
-LIBRARY_CATEGORIES = (
-    'Stock Q2 deathmatch',
-    '64-player',
-)
-_STOCK_DM_MAPS = frozenset(f'q2dm{i}' for i in range(1, 9))
-
-
-def map_library_category(name: str) -> str | None:
-    """Category for the map library menu, or None when the map is ungrouped."""
-    n = str(name).lower()
-    if n in _STOCK_DM_MAPS:
-        return 'Stock Q2 deathmatch'
-    if n.endswith('64'):
-        return '64-player'
-    return None
-
-
-def library_menu_entries(names: list[str], query: str, favorites: Optional[list[str]] = None) -> list[str]:
-    """Categories first, then authors. 'All maps' stays until a search is typed."""
-    needle = query.strip().casefold()
-    categories = [label for label in LIBRARY_CATEGORIES if not needle or needle in label.casefold()]
-    authors = [name for name in author_menu_entries(names, query, favorites) if name != 'All authors']
-    if needle:
-        return [*categories, *authors]
-    return [LIBRARY_ALL, *categories, *authors]
-
-
-def library_row_label(name: str, favorite: bool) -> str:
-    """Categories and the All maps row have no favorite star."""
-    if name in {LIBRARY_ALL, *LIBRARY_CATEGORIES}:
-        return name
-    return author_row_label(name, favorite)
 
 
 def author_row_label(name: str, favorite: bool) -> str:
@@ -704,36 +648,10 @@ def compatible_map_type(rec: MapRecord, game_type: str) -> bool:
     return True
 
 
-def replace_file(src: Path, dst: Path, attempts: int = 8) -> None:
-    """Replace dst with src.
-
-    Windows often returns sharing-violation (WinError 32) for a moment after
-    a multi-megabyte write, while the previous file is still open. Wait and
-    try the rename again.
-    """
-    delay = 0.05
-    last: OSError | None = None
-    for attempt in range(attempts):
-        try:
-            os.replace(src, dst)
-            return
-        except OSError as exc:
-            last = exc
-            sharing = getattr(exc, 'winerror', None) in (5, 32) or exc.errno in (
-                errno.EACCES, errno.EPERM, errno.EBUSY)
-            if not sharing or attempt + 1 == attempts:
-                raise
-            time.sleep(delay)
-            delay = min(delay * 2, 0.4)
-    if last is not None:
-        raise last
-
-
 class Library:
     def __init__(self, state_path: Path):
         self.state_path = Path(state_path)
         self.state: dict = {}
-        self._save_lock = threading.Lock()
         self.load()
 
     def load(self) -> None:
@@ -750,16 +668,10 @@ class Library:
                 self.state[key] = fallback
 
     def save(self) -> None:
-        payload = json.dumps(self.state, indent=2, ensure_ascii=False)
-        with self._save_lock:
-            self.state_path.parent.mkdir(parents=True, exist_ok=True)
-            temp = self.state_path.with_suffix(".tmp")
-            temp.write_text(payload, encoding="utf-8")
-            try:
-                replace_file(temp, self.state_path)
-            except OSError:
-                temp.unlink(missing_ok=True)
-                raise
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.state_path.with_suffix(".tmp")
+        temp.write_text(json.dumps(self.state, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(temp, self.state_path)
 
     def record(self, name: str) -> MapRecord:
         name = safe_map_name(name)
@@ -1064,17 +976,12 @@ def client_config_lines(settings: dict) -> list[str]:
     from balance import PROFILE_048
 
     lines = ['// Player / client settings (not server match rules).',
-             'set freelook "1"', 'set lookspring "0"', '+mlook',
-             'bind w "+forward"', 'bind a "+moveleft"',
-             'bind s "+back"', 'bind d "+moveright"',
-             'bind KP_PLUS "sizeup"', 'bind KP_MINUS "sizedown"']
+             'set freelook "1"', 'set lookspring "0"', '+mlook']
 
-    def optional_int(key: str, cvar: str, minimum: int, maximum: int, default: str | None = None) -> None:
+    def optional_int(key: str, cvar: str, minimum: int, maximum: int) -> None:
         raw = str(settings.get(key, '')).strip()
         if not raw:
-            if default is None:
-                return
-            raw = default
+            return
         if not re.fullmatch(r'[0-9]{1,6}', raw):
             raise ValueError(f'{key}: enter a whole number ({minimum}–{maximum}), or leave blank.')
         value = int(raw)
@@ -1082,7 +989,7 @@ def client_config_lines(settings: dict) -> list[str]:
             raise ValueError(f'{key}: enter a value from {minimum} to {maximum}.')
         lines.append(f'set {cvar} "{value}"')
 
-    optional_int('game_fov', 'fov', 60, 140, default='110')
+    optional_int('game_fov', 'fov', 60, 140)
     fps = str(settings.get('game_fps', '')).strip()
     if fps:
         target = str(settings.get('game_fps_target', 'Auto (by profile)'))
@@ -1516,7 +1423,7 @@ def make_launch_config(settings: dict, *, favorite_hotkey: bool = False) -> str:
         'teamplay': (0, 1), 'bot_allow_client_commands': (0, 1),
         'ctffraglimit': (0, 9999)
     }
-    lines = ['// Generated by PocketBot. Based on Eraser Ultra. Safe to regenerate.', '// Original defaults.cfg / autoexec.cfg are not modified.']
+    lines = ['// Generated by PocketBot. Powered by Eraser Ultra. Safe to regenerate.', '// Original defaults.cfg / autoexec.cfg are not modified.']
     for key, (low, high) in int_settings.items():
         value = settings.get(key, 0)
         try:
@@ -1550,9 +1457,7 @@ def make_launch_config(settings: dict, *, favorite_hotkey: bool = False) -> str:
     if onegun:
         from balance import onegun_config_lines
         lines.extend(onegun_config_lines(settings))
-    lines.append('set use_runes "1"' if str(settings.get('use_runes','0')).lower() in ('1','true','yes') else 'set use_runes "0"')
-    from pocketbot_launch import lithium_off_lines
-    lines.extend(lithium_off_lines(include_runes=False))
+    lines.extend(lithium_config_lines(settings))
     # The original Paul.cfg supports referencing an existing replacement file.
     # Editing its grammar is deliberately out-of-scope until we verify it.
     if not onegun and str(settings.get('use_replacelist', 0)).strip().lower() in ('1', 'true', 'yes'):

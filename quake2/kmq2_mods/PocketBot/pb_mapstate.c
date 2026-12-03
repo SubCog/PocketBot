@@ -241,8 +241,6 @@ void PocketBotMapStateLoad (const char *mapname)
 		pb_kills[pb_kill_count] = bucket->kills[i];
 		pb_kill_count++;
 	}
-
-	gi.dprintf ("PocketBot: session-restored %d cleared ents for %s\n", pb_kill_count, map);
 }
 
 void PocketBotMapStateSave (const char *mapname)
@@ -265,8 +263,6 @@ void PocketBotMapStateSave (const char *mapname)
 	bucket->count = 0;
 	for (i = 0; i < pb_kill_count && bucket->count < PB_MAX_KILLS; i++)
 		bucket->kills[bucket->count++] = pb_kills[i];
-
-	gi.dprintf ("PocketBot: session-saved %d cleared ents for %s\n", bucket->count, map);
 }
 
 void PocketBotMapStateRecordKill (edict_t *monster)
@@ -333,7 +329,6 @@ void PocketBotMapStateCullKilled (void)
 {
 	edict_t	*ent;
 	int		i;
-	int		culled = 0;
 
 	if (!PocketBotsEnabled () || pb_kill_count < 1)
 		return;
@@ -346,9 +341,5 @@ void PocketBotMapStateCullKilled (void)
 		if (!PocketBotMapStateWasKilled (ent))
 			continue;
 		G_FreeEdict (ent);
-		culled++;
 	}
-
-	if (culled)
-		gi.dprintf ("PocketBot: culled %d previously-cleared map ents\n", culled);
 }

@@ -2871,6 +2871,10 @@ void SCR_EndLoadingPlaque (void)
 	cls.disable_screen = 0;
 	scr_draw_loading = 0; // Knightmare added
 	Con_ClearNotify ();
+	/* Level is up and the game window is the foreground window.
+	   Reapply hardware gamma for a short run of frames. A full
+	   vid_restart would change display mode and drop the ramp again. */
+	R_KickGamma (45);
 }
 
 /*

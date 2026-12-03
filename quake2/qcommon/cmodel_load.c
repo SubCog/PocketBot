@@ -915,16 +915,9 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 
 	if ( !name || !name[0] )
 	{
-		/* Cutscenes (eou1_.cin+train) load no BSP. Leave the world as leaf 0.
-		   A stale headnode from the previous map makes SV_LinkEdict call
-		   CM_LeafCluster with a leaf that no longer exists. */
 		numleafs = 1;
 		numclusters = 1;
 		numareas = 1;
-		numcmodels = 1;
-		memset (map_cmodels, 0, sizeof(map_cmodels));
-		memset (map_leafs, 0, sizeof(map_leafs[0]));
-		map_cmodels[0].headnode = -1;
 		*checksum = 0;
 		return &map_cmodels[0];			// cinematic servers won't have anything at all
 	}
@@ -1295,14 +1288,6 @@ CM_BoxLeafnums
 */
 int	CM_BoxLeafnums (vec3_t mins, vec3_t maxs, int *list, int listsize, int *topnode)
 {
-	if (!numplanes || !numnodes)
-	{
-		if (list && listsize > 0)
-			list[0] = 0;
-		if (topnode)
-			*topnode = -1;
-		return (list && listsize > 0) ? 1 : 0;
-	}
 	return CM_BoxLeafnums_headnode (mins, maxs, list,
 		listsize, map_cmodels[0].headnode, topnode);
 }

@@ -516,10 +516,6 @@ void RouteIdeal_Apply (void)
 		bots = 63;
 	Com_sprintf (buf, sizeof(buf), "%d", bots);
 	gi.cvar_set ("bot_num", buf);
-	if (factor > 1.01f || factor < 0.99f)
-		gi.dprintf ("Map default: %d bots (%.2f x %d).\n", bots, factor, route_pop.bots);
-	else
-		gi.dprintf ("Map default: %d bots for %d players.\n", route_pop.bots, route_pop.ideal);
 }
 
 static void RouteIdeal_AfterScan (void)
@@ -1162,7 +1158,7 @@ static void RouteShow (int mode, int pct, int secs, int hop_paused)
 	else
 	{
 		Com_sprintf (msg, sizeof(msg),
-			"Route building\nWalk the map. No strafe jumping.\n1 hops spawns. 2 pauses auto-hop. 3 shows nodes. 0 starts now.\nItems linked: %d%%\nSpawns connected: %d/%d%s",
+			"Route building\nWalk the map. No strafe jumping.\n1 hops spawns. 2 pauses auto-hop. 3 toggles nodes. 0 starts now.\nItems linked: %d%%\nSpawns connected: %d/%d%s",
 			pct, route_spawn_linked, route_spawn_total, timer);
 	}
 	RouteCenter (msg);
@@ -1374,7 +1370,8 @@ static void RouteNetUpdate (void)
 		markent->movetype = MOVETYPE_NONE;
 		markent->solid = SOLID_NOT;
 		markent->s.effects = EF_ROTATE;
-		markent->s.renderfx = RF_FULLBRIGHT;
+		markent->s.renderfx = RF_FULLBRIGHT | RF_TRANSLUCENT;
+		markent->s.alpha = 0.5f;
 		VectorCopy (trail[shown[i]]->s.origin, org);
 		org[2] += 32;
 		VectorCopy (org, markent->s.origin);
@@ -1579,23 +1576,6 @@ static void RouteDecide (qboolean final_try)
 		RouteBeginIncoming (pct, linked, total, false);
 }
 
-qboolean RouteMapIsCutscene (const char *mapname)
-{
-	size_t		n;
-	const char	*ext;
-
-	if (!mapname || !mapname[0])
-		return true;
-	n = strlen (mapname);
-	if (n <= 4)
-		return false;
-	ext = mapname + n - 4;
-	if (!Q_stricmp (ext, ".cin") || !Q_stricmp (ext, ".roq")
-		|| !Q_stricmp (ext, ".pcx") || !Q_stricmp (ext, ".dm2"))
-		return true;
-	return false;
-}
-
 void RouteMapping_LevelStart (void)
 {
 	route_item_count = 0;
@@ -1637,7 +1617,7 @@ void RouteMapping_LevelStart (void)
 	route_break_count = 0;
 	route_auto_cursor = -1;
 	memset (route_pad_stood, 0, sizeof(route_pad_stood));
-	route_show_net = false;
+	route_show_net = true;
 	route_vis_next = 0;
 	gi.modelindex ("models/items/quaddama/tris.md2");
 	route_incoming_have = -1;
@@ -1650,11 +1630,6 @@ void RouteMapping_Frame (void)
 {
 	int		linked, total, pct, attack, secs;
 	float	remain;
-
-	/* Unit breaks (base3 -> eou1_.cin+train) have no BSP. Building the
-	   route here walks the previous map's leafs and drops CM_LeafCluster. */
-	if (RouteMapIsCutscene (level.mapname))
-		return;
 
 	/* droptofloor places items at 0.2s and only then fills the item lists.
 	   Scoring before that sees an empty map and used to mark the route done. */

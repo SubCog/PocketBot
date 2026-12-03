@@ -36,76 +36,11 @@ static cvar_t		*pb_loadout;
 static cvar_t		*pb_carry_default;
 static qboolean		pb_inventory_carry;
 
-/* Kit the human entered this map with, used when pb_loadout is 0. */
-static qboolean		pb_entry_saved;
-static char			pb_entry_map[32];
-static int			pb_entry_inventory[MAX_ITEMS];
-static int			pb_entry_health;
-static int			pb_entry_max_health;
-static int			pb_entry_selected;
-static gitem_t		*pb_entry_weapon;
-static gitem_t		*pb_entry_lastweapon;
-
 static pb_loadout_t *PocketBotLoadoutFind (const char *mapname);
 
 void PocketBotMarkInventoryCarry (qboolean carry)
 {
 	pb_inventory_carry = carry;
-}
-
-static qboolean PocketBotClientIsHuman (gclient_t *client)
-{
-	int			n;
-	edict_t		*ent;
-
-	if (!client || !game.clients || !maxclients)
-		return false;
-	n = (int)(client - game.clients);
-	if (n < 0 || n >= (int)maxclients->value)
-		return false;
-	ent = &g_edicts[n + 1];
-	return ent->client == client && !ent->bot_client;
-}
-
-static void PocketBotSaveEntryKit (gclient_t *client)
-{
-	PocketBotNormalizeMapName (level.mapname, pb_entry_map, sizeof(pb_entry_map));
-	memcpy (pb_entry_inventory, client->pers.inventory, sizeof(pb_entry_inventory));
-	pb_entry_health = client->pers.health > 0 ? client->pers.health : 100;
-	pb_entry_max_health = client->pers.max_health > 0 ? client->pers.max_health : 100;
-	pb_entry_selected = client->pers.selected_item;
-	pb_entry_weapon = client->pers.weapon;
-	pb_entry_lastweapon = client->pers.lastweapon;
-	pb_entry_saved = true;
-}
-
-static qboolean PocketBotEntryKitMatchesMap (void)
-{
-	char	map[32];
-
-	if (!pb_entry_saved)
-		return false;
-	PocketBotNormalizeMapName (level.mapname, map, sizeof(map));
-	return !Q_stricmp (pb_entry_map, map);
-}
-
-static void PocketBotRestoreEntryKit (gclient_t *client)
-{
-	memcpy (client->pers.inventory, pb_entry_inventory, sizeof(client->pers.inventory));
-	client->pers.health = pb_entry_health;
-	client->pers.max_health = pb_entry_max_health;
-	client->pers.selected_item = pb_entry_selected;
-	client->pers.weapon = pb_entry_weapon;
-	client->pers.lastweapon = pb_entry_lastweapon ? pb_entry_lastweapon : pb_entry_weapon;
-}
-
-void PocketBotCaptureEntryKit (gclient_t *client)
-{
-	if (!client || !pb_loadout || pb_loadout->value)
-		return;
-	if (!PocketBotClientIsHuman (client))
-		return;
-	PocketBotSaveEntryKit (client);
 }
 
 qboolean PocketBotShouldKeepInventory (edict_t *ent)
@@ -598,7 +533,6 @@ void PocketBotLoadoutReload (void)
 	}
 
 	fclose (f);
-	gi.dprintf ("PocketBot: loaded %d loadout entries from loadouts.cfg\n", pb_loadout_count);
 }
 
 void PocketBotLoadoutInit (void)
@@ -606,8 +540,6 @@ void PocketBotLoadoutInit (void)
 	pb_loadout = gi.cvar ("pb_loadout", "1", CVAR_ARCHIVE);
 	pb_carry_default = gi.cvar ("pb_carry_default", "16", CVAR_ARCHIVE);
 	pb_inventory_carry = false;
-	pb_entry_saved = false;
-	pb_entry_map[0] = 0;
 	PocketBotLoadoutReload ();
 }
 
@@ -712,13 +644,6 @@ void PocketBotApplyLoadout (gclient_t *client)
 
 	if (!pb_loadout || !pb_loadout->value)
 	{
-		/* Stock rules: death on this map restores the kit you entered with.
-		   A new map with nothing carried starts on the blaster. */
-		if (PocketBotClientIsHuman (client) && PocketBotEntryKitMatchesMap ())
-		{
-			PocketBotRestoreEntryKit (client);
-			return;
-		}
 		item = FindItem ("Blaster");
 		if (item)
 		{
@@ -728,8 +653,6 @@ void PocketBotApplyLoadout (gclient_t *client)
 			client->pers.selected_item = ITEM_INDEX(item);
 		}
 		client->pers.health = 100;
-		if (PocketBotClientIsHuman (client))
-			PocketBotSaveEntryKit (client);
 		return;
 	}
 

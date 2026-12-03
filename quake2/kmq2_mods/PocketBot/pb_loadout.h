@@ -15,9 +15,6 @@ void	PocketBotNormalizeMapName (const char *in, char *out, size_t outSize);
 void	PocketBotMarkInventoryCarry (qboolean carry);
 qboolean	PocketBotShouldKeepInventory (edict_t *ent);
 
-/* pb_loadout 0: remember the kit a living human brought into this map. */
-void	PocketBotCaptureEntryKit (gclient_t *client);
-
 /* Loadout ammo count 0 (and dmflags infinite ammo): keep that ammo topped up. */
 void	PocketBotRefreshInfiniteAmmo (edict_t *ent);
 

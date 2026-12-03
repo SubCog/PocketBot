@@ -395,11 +395,7 @@ qboolean PocketBotAllowEnemyMuzzleFlash (edict_t *ent)
 void PocketBotEnemyWake (edict_t *bot)
 {
 	if (bot && (bot->flags & FL_POCKETBOT_DORMANT))
-	{
 		PocketBotEnemyWakeOne (bot);
-		gi.dprintf ("PocketBot: enemy %s woke — waking entire pack\n",
-			bot->client ? bot->client->pers.netname : "bot");
-	}
 	PocketBotEnemyWakeAllDormant ();
 }
 
@@ -918,9 +914,6 @@ static void PocketBotLoadEnemyRoster (void)
 	}
 	fclose (f);
 
-	if (pb_enemy_roster_count > 0)
-		gi.dprintf ("PocketBot: loaded %d enemy roster entries from enemy_bots.cfg\n",
-			pb_enemy_roster_count);
 }
 
 static bot_info_t *PocketBotMakeEnemyBotData (const char *name, const char *skin)
@@ -1264,8 +1257,6 @@ static qboolean PocketBotEnemyPickSpawnCenter (edict_t *exit_ent, edict_t *human
 	/* Folded maps: near-exit pick can land on the entrance. Move it. */
 	if (human && PocketBotEnemyTooCloseToEntrance (out, human))
 	{
-		gi.dprintf ("PocketBot: enemy near-exit pick too close to entrance (%.0f u) — relocating\n",
-			PocketBotEnemyDistFromEntrance (out, human));
 		if (PocketBotEnemyPickAwayFromEntrance (human, exit_ent, alt, &place))
 			VectorCopy (alt, out);
 		else
@@ -1365,12 +1356,11 @@ static edict_t *PocketBotEnemySpawnOne (edict_t *exit_or_null, int index,
 	vec3_t shared_center, const char *place_name)
 {
 	edict_t		*bot;
-	edict_t		*human;
 	bot_info_t	*botdata;
 	char		name[PB_ENEMY_NAME_SIZE];
 	char		skin[PB_ENEMY_SKIN_SIZE];
 	vec3_t		center;
-	const char	*place = place_name ? place_name : "exit";
+	(void)place_name;
 
 	PocketBotEnemyPickIdentity (name, sizeof(name), skin, sizeof(skin));
 	botdata = PocketBotMakeEnemyBotData (name, skin);
@@ -1397,7 +1387,6 @@ static edict_t *PocketBotEnemySpawnOne (edict_t *exit_or_null, int index,
 		return NULL;
 	}
 
-	human = PocketBotHuman ();
 	VectorCopy (shared_center, center);
 	PocketBotEnemyRelocate (bot, center, index);
 
@@ -1406,14 +1395,6 @@ static edict_t *PocketBotEnemySpawnOne (edict_t *exit_or_null, int index,
 	PocketBotApplyRoleSkill (bot);
 	PocketBotApplyEnemyHealth (bot);
 	PocketBotApplyEnemyLoadout (bot);
-
-	gi.dprintf ("PocketBot: enemy %s near %s (tether L%d / %.0f u, lives %d, dormant, %.0f u from entrance)\n",
-		bot->client ? bot->client->pers.netname : name,
-		place,
-		PocketBotEnemyLeashLevel (),
-		bot->pb_tether_radius,
-		bot->count,
-		human ? PocketBotEnemyDistFromEntrance (bot->s.origin, human) : -1.0f);
 
 	return bot;
 }
@@ -1587,9 +1568,6 @@ void PocketBotEnemyThink (void)
 		pb_enemy_spawned = true;
 		return;
 	}
-
-	gi.dprintf ("PocketBot: spawning %d enemy bot(s) at %s (%.0f u from entrance, %d far exit candidate(s), %d/frame)\n",
-		want, place, best_dist, n_exits, PB_ENEMY_SPAWN_PER_FRAME);
 
 	/* Arm staggered spawn; first batch runs this frame. */
 	pb_enemy_spawn_want = want;

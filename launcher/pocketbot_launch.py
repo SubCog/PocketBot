@@ -35,7 +35,7 @@ DIFFICULTY_LABELS = (
 )
 
 DEFAULT_PREFS = {
-    'pocketbot_mod': 'pocketbot',
+    'pocketbot_mod': 'PocketBot',
     'map': 'base1',
     'skill': 1,  # campaign / Strogg difficulty (vanilla Quake II skill)
     'pb_squad_skill': 1,  # Eraser companions
@@ -55,6 +55,7 @@ DEFAULT_PREFS = {
     'no_falling_damage': 0,
     'pb_leash_level': 3,
     'pb_tether_breach_time': 7,
+    'pb_rescue': 1,  # 0 = squad only; map actors/prisoners stay stock
     'pb_rescue_lives': 1,
     'pb_rescue_health': 100,  # absolute HP; 0 = invulnerable
     'pb_rescue_inject_min': 1,  # 0 = off; ensure at least N prisoners per map
@@ -214,28 +215,10 @@ def detect_pocketbot_mods(game_root: Path) -> list[str]:
     return ordered
 
 
-def lithium_off_lines(*, include_runes: bool = True) -> list[str]:
-    """Lithium extras stay off until the launcher grows controls for them.
-
-    Capture the Flag still receives the grapple weapon in the game DLL.
-    """
-    lines = [
-        '// Lithium extras off. CTF still gets the grapple weapon.',
-        'set use_hook "0"',
-        'set sk_hook_offhand "0"',
-        'set grapple "0"',
-        'set use_lithiumrunes "0"',
-        'set use_packs "0"',
-        'set use_lasers "0"',
-    ]
-    if include_runes:
-        lines.insert(1, 'set use_runes "0"')
-    return lines
-
-
-def pocketbot_config(prefs: dict, bot_num: int) -> str:
+def pocketbot_config(prefs: dict, bot_num: int, lithium: dict | None = None) -> str:
     leash = max(1, min(10, int(prefs.get('pb_leash_level', 3))))
     breach = max(0, int(prefs.get('pb_tether_breach_time', 7)))
+    rescue_on = 1 if int(prefs.get('pb_rescue', 1) or 0) else 0
     lives = max(0, int(prefs.get('pb_rescue_lives', 1)))
     health = max(0, min(9999, int(prefs.get('pb_rescue_health', 100))))
     inject_min = max(0, min(16, int(prefs.get('pb_rescue_inject_min', 1))))
@@ -269,8 +252,7 @@ def pocketbot_config(prefs: dict, bot_num: int) -> str:
     max_rescue = clamp_int(prefs.get('pb_max_deployed_rescue', 4), 0, 32, 4)
     rescue_names = str(prefs.get('pb_rescue_names', '')).replace('"', '').replace('\n', ' ').strip()
     human_items = 1 if int(prefs.get('pb_human_items', 1)) else 0
-    use_loadouts = 1 if int(prefs.get('apply_loadouts', 1)) else 0
-    body = [
+    lines = [
         '// PocketBot campaign launch (launcher-owned; not a DLL patch).',
         'set pocketbots 1',
         f'set bot_num {bot_num}',
@@ -290,6 +272,7 @@ def pocketbot_config(prefs: dict, bot_num: int) -> str:
         f'set dmflags {dmflags}',
         f'set pb_leash_level {leash}',
         f'set pb_tether_breach_time {breach}',
+        f'set pb_rescue {rescue_on}',
         f'set pb_rescue_lives {lives}',
         f'set pb_rescue_health {health}',
         f'set pb_rescue_inject_min {inject_min}',
@@ -297,24 +280,20 @@ def pocketbot_config(prefs: dict, bot_num: int) -> str:
         f'set pb_rescue_names "{rescue_names}"',
         f'set pb_human_items {human_items}',
         f'set pb_carry_default {carry}',
-        f'set pb_loadout {use_loadouts}',
-        *lithium_off_lines(),
-        'bind p "pb_pokeball"',
-        'bind o "pb_deploy"',
-        'bind k "pb_deploy_rescue"',
-        'bind l "pb_rescues"',
-        'bind n "pb_deploy_companion"',
-        'bind m "pb_companions"',
-        'bind + "pb_leash_up"',
-        'bind = "pb_leash_up"',
-        'bind - "pb_leash_down"',
+        'set pb_loadout 1',
+        'bind F5 "pb_pokeball"',
+        'bind F6 "pb_deploy"',
+        'bind F7 "pb_leash_down"',
+        'bind F8 "pb_leash_up"',
         'bind F11 "status"',
-        'echo "PocketBot: P all | O one | K one rescue | L rescues | N one companion | M companions | + / - tether | keypad + / - HUD"',
+        'echo "PocketBot: F5 stow/deploy | F6 deploy one | F7/F8 leash | F11 status"',
+        '',
     ]
-    from core import client_config_lines
-    body.extend(client_config_lines(prefs))
-    body.append('')
-    return '\n'.join(body)
+    if lithium is not None:
+        from lithium import lithium_config_lines
+        lines.extend(lithium_config_lines(lithium))
+        lines.append('')
+    return '\n'.join(lines)
 
 
 def looks_like_kmquake2(exe: Path) -> bool:
@@ -360,11 +339,12 @@ def pocketbot_args(exe: Path, mod: str, map_name: str, *, skill: int = 1,
     ]
 
 
-def write_pocketbot_config(mod_dir: Path, prefs: dict, bot_num: int) -> tuple[Path, Path | None]:
+def write_pocketbot_config(mod_dir: Path, prefs: dict, bot_num: int,
+                           lithium: dict | None = None) -> tuple[Path, Path | None]:
     mod_dir = Path(mod_dir)
     if not mod_dir.is_dir():
         raise FileNotFoundError(f'Mod directory missing: {mod_dir}')
-    content = pocketbot_config(prefs, bot_num)
+    content = pocketbot_config(prefs, bot_num, lithium=lithium)
     target = mod_dir / CONFIG_NAME
     if target.is_file() and target.read_text(encoding='latin1') == content:
         return target, None
