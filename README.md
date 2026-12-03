@@ -52,7 +52,7 @@ In Arena, bot count is either a fixed number or the map's route score times **Bo
 
 On a deathmatch map, PocketBot can walk a route before the match. The route file is one `.rt3` per map, shared by single-player and deathmatch. Real pickups count: weapons, ammo, armor, powerups, and large health. Shards, small health, and pickups in lava or slime do not. The percentage uses the original item list.
 
-Fetch and share route files is on by default. Queued maps are checked against the shared collection before launch. A richer shared route is downloaded. A route saved on your machine is uploaded when it covers more than the shared copy. Download all shared routes pulls the whole collection.
+Fetch and share route files is on by default. Queued maps are checked against the shared collection before launch. Sync reads both `pocketbot/routes` and `baseq2/routes` and uploads the richer copy. A richer shared route is downloaded. Save downloaded routes to, on Settings → Downloads, chooses the PocketBot folder or the Quake II folder. It starts on the PocketBot folder. Download all shared routes pulls the whole collection.
 
 While mapping, bots are held.
 

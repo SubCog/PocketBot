@@ -2,15 +2,19 @@
 /**
  * Accept one PocketBot .rt3 and keep it when it is richer than the stored file.
  *
- * POST the raw bytes to this script. The map name is the X-PocketBot-Map
- * header. The file is written as routes/{map}.rt3. A claimed coverage number
- * does not beat a route with more nodes.
+ * POST the route to this script. The map name is the X-PocketBot-Map header.
+ * DreamHost's firewall rejects any request whose body contains a zero byte,
+ * and a route file is binary, so the launcher sends base64 and sets
+ * X-PocketBot-Encoding: base64. A raw body is still accepted when it arrives.
+ * The file is written as routes/{map}.rt3. A claimed coverage number does
+ * not beat a route with more nodes.
  */
 declare(strict_types=1);
 
 const ROUTE_MAX_BYTES = 2097152;
 const ROUTE_TRAIL = 750;
-const ROUTE_HOUR_LIMIT = 30;
+/** A queued library can be a few dozen maps, so allow more than one batch. */
+const ROUTE_HOUR_LIMIT = 60;
 
 require_once __DIR__ . '/route_log.php';
 
@@ -294,18 +298,31 @@ function route_rank(array $info): array {
 }
 
 $map = route_map_name((string) ($_SERVER['HTTP_X_POCKETBOT_MAP'] ?? ''));
-if (!route_rate_ok()) {
-    route_fail(429, 'Too many routes from this address. Try again later.');
-}
 
 $body = file_get_contents('php://input');
-if ($body === false) {
+if ($body === false || $body === '') {
     route_fail(400, 'The upload was empty.');
+}
+$encoding = strtolower(trim((string) ($_SERVER['HTTP_X_POCKETBOT_ENCODING'] ?? '')));
+if ($encoding === 'base64') {
+    // 2 MiB of route bytes is 2796204 characters of base64, plus a little padding.
+    $text = preg_replace('/\s+/', '', $body);
+    if (!is_string($text) || $text === '' || strlen($text) > 2796216) {
+        route_fail(400, 'The upload could not be read.');
+    }
+    $decoded = base64_decode($text, true);
+    if ($decoded === false || $decoded === '') {
+        route_fail(400, 'The upload could not be read.');
+    }
+    $body = $decoded;
 }
 try {
     $incoming = route_parse($body);
 } catch (RuntimeException $exc) {
     route_fail(400, 'That file is not a route.');
+}
+if (!route_rate_ok()) {
+    route_fail(429, 'Too many routes from this address. Try again later.');
 }
 
 $dir = __DIR__ . '/routes';

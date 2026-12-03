@@ -1,4 +1,5 @@
 """Route file parsing and the choice to keep the richer copy."""
+import base64
 import struct
 import unittest
 import zipfile
@@ -7,12 +8,17 @@ from tempfile import TemporaryDirectory
 
 from route_sync import (
     RouteParseError,
+    game_route_dirs,
     install_shared_route,
     local_route,
     parse_route,
+    richer_local_route,
     route_rank,
+    route_save_choice,
+    route_upload_body,
     rt3_from_rtz,
     safe_route_map,
+    save_route_dir,
 )
 
 
@@ -94,6 +100,54 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(install_shared_route(routes, 'q2dm1', thin), 'kept')
             _data, info = local_route(routes, 'q2dm1')
             self.assertEqual(info.nodes, 6)
+
+
+class FolderChoiceTests(unittest.TestCase):
+    def test_richer_of_two_folders_is_the_one_to_upload(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            pocket, base = game_route_dirs(root)
+            pocket.mkdir(parents=True)
+            base.mkdir(parents=True)
+            (pocket / 'q2dm1.rt3').write_bytes(_min_route(nodes=2, coverage=100))
+            rich = _min_route(nodes=8, coverage=10)
+            (base / 'q2dm1.rt3').write_bytes(rich)
+            data, info = richer_local_route([pocket, base], 'Q2DM1')
+            self.assertIsNotNone(info)
+            self.assertEqual(info.nodes, 8)
+            self.assertEqual(data, rich)
+            self.assertEqual(route_save_choice(''), 'pocketbot')
+            self.assertEqual(route_save_choice('baseq2'), 'baseq2')
+            self.assertEqual(save_route_dir(root, 'pocketbot'), pocket)
+            self.assertEqual(save_route_dir(root, 'quake'), base)
+
+    def test_install_writes_only_the_chosen_folder(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            pocket, base = game_route_dirs(root)
+            pocket.mkdir(parents=True)
+            base.mkdir(parents=True)
+            thin = _min_route(nodes=2, coverage=10)
+            (pocket / 'q2dm1.rt3').write_bytes(thin)
+            with zipfile.ZipFile(pocket / 'q2dm1.rtz', 'w') as bundle:
+                bundle.writestr('q2dm1.rt3', thin)
+            other = _min_route(nodes=3, coverage=20)
+            (base / 'q2dm1.rt3').write_bytes(other)
+            (base / 'q2dm1.rtz').write_bytes(b'leave-me')
+            full = _min_route(nodes=6, coverage=80)
+            chosen = save_route_dir(root, 'pocketbot')
+            self.assertEqual(install_shared_route(chosen, 'q2dm1', full), 'installed')
+            self.assertEqual(parse_route((pocket / 'q2dm1.rt3').read_bytes()).nodes, 6)
+            self.assertFalse((pocket / 'q2dm1.rtz').exists())
+            self.assertEqual(rt3_from_rtz(pocket / 'q2dm1.rtz.bak'), thin)
+            self.assertEqual((base / 'q2dm1.rt3').read_bytes(), other)
+            self.assertEqual((base / 'q2dm1.rtz').read_bytes(), b'leave-me')
+
+    def test_upload_body_is_base64_without_a_zero_byte(self):
+        raw = _min_route()
+        body = route_upload_body(raw)
+        self.assertNotIn(0, body)
+        self.assertEqual(base64.b64decode(body), raw)
 
 
 class RealRouteTests(unittest.TestCase):

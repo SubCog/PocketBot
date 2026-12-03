@@ -160,6 +160,7 @@ DEFAULTS = {
     'queue_random': 0, 'weapon_mode': 'Normal arsenal', 'onegun_weapon': '4', 'use_replacelist': 0, 'replace_file': 'replace.lst',
     'route_extra_paths': '',
     'share_routes': 1,
+    'route_save_folder': 'pocketbot',
     # Which game DLL Arena / Challenges use.
     'eraser_dll': ERASER_DLL_POCKETBOT_MATCH,
 
@@ -488,11 +489,22 @@ class ContentPackDialog:
             routes, text='Fetch and share route files',
             variable=app.vars['share_routes'],
         ).pack(anchor='w')
+        where = tk.Frame(routes, bg=BG)
+        where.pack(anchor='w', pady=(6, 0))
+        tk.Label(where, text='Save downloaded routes to', bg=BG, fg=INK).pack(side='left')
+        ttk.Radiobutton(
+            where, text='PocketBot folder', variable=app.vars['route_save_folder'], value='pocketbot',
+        ).pack(side='left', padx=(10, 0))
+        ttk.Radiobutton(
+            where, text='Quake II folder', variable=app.vars['route_save_folder'], value='baseq2',
+        ).pack(side='left', padx=(10, 0))
         tk.Label(
             routes,
             text=(
                 'Queued maps pick up a shared route before launch. A route you walk is uploaded '
-                'when it covers more than the one already shared. Files stay in pocketbot/routes.'
+                'when it covers more than the one already shared. Downloads go to the folder '
+                'selected above. Uploads send the richer file from pocketbot/routes or baseq2/routes. '
+                'The PocketBot mod loads pocketbot/routes.'
             ),
             bg=BG, fg=MUTED, justify='left', wraplength=720,
         ).pack(anchor='w', pady=(4, 8))
@@ -864,16 +876,9 @@ class Launcher(tk.Tk):
         self.vars['exe'] = tk.StringVar()
         self.vars['mod'] = tk.StringVar()
         self.vars['share_routes'] = tk.IntVar(value=1)
+        self.vars['route_save_folder'] = tk.StringVar(value='pocketbot')
         self.vars['balance_profile'] = tk.StringVar()
         self.vars['eraser_dll'] = tk.StringVar()
-
-        self._loading = ttk.Frame(self)
-        self._loading_label = tk.Label(
-            self._loading, text='Loading…', bg=BG, fg=INK, font=('Segoe UI', 10))
-        self._loading_label.pack(side='left', padx=(20, 12), pady=8)
-        self._loading_bar = ttk.Progressbar(
-            self._loading, mode='indeterminate', style='Teal.Horizontal.TProgressbar')
-        self._loading_bar.pack(side='left', fill='x', expand=True, padx=(0, 20), pady=10)
 
         brand = ttk.Frame(self)
         self._brand = brand
@@ -1462,18 +1467,6 @@ class Launcher(tk.Tk):
         if self._match_skins_dirty:
             self._refresh_match_panel()
 
-    def _show_loading(self, text: str) -> None:
-        self._loading_label.configure(text=text)
-        if not self._loading.winfo_manager():
-            self._loading.pack(fill='x', before=self._brand)
-        self._loading_bar.start(12)
-        _splash_update(text)
-
-    def _hide_loading(self) -> None:
-        self._loading_bar.stop()
-        if self._loading.winfo_manager():
-            self._loading.pack_forget()
-
     def _reveal_window(self) -> None:
         """Hand off from the boot splash to the real window."""
         self.deiconify()
@@ -1484,7 +1477,6 @@ class Launcher(tk.Tk):
 
     def _deferred_startup(self):
         """Show the window with spinners, then read campaign files and the map library."""
-        self._show_loading('Loading…')
         self._sync_gear_summaries()
         self._reveal_window()
         self._offer_kmquake2()
@@ -1533,7 +1525,6 @@ class Launcher(tk.Tk):
         if self._startup_finished:
             return
         self._startup_finished = True
-        self._hide_loading()
         if hasattr(self, 'route_sync'):
             self.route_sync.request(self.lib.state.get('queue') or [])
         # Auto-open setup if the active mode is incomplete.

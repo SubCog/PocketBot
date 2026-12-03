@@ -6,6 +6,7 @@ as .rt3 and the weaker .rtz is renamed aside.
 """
 from __future__ import annotations
 
+import base64
 import json
 import math
 import struct
@@ -27,6 +28,8 @@ TRAIL_LENGTH = 750
 MISS_SECONDS = 60 * 60
 FETCH_WORKERS = 4
 LAUNCH_WAIT_SECONDS = 2.5
+ROUTE_SAVE_POCKETBOT = 'pocketbot'
+ROUTE_SAVE_BASEQ2 = 'baseq2'
 
 
 @dataclass(frozen=True)
@@ -245,6 +248,61 @@ def local_route(routes: Path, map_name: str) -> tuple[bytes | None, RouteInfo | 
     return best_data, best
 
 
+def route_save_choice(value: str) -> str:
+    """Saved setting. Anything other than the Quake II folder stays on PocketBot."""
+    text = str(value or '').strip().lower()
+    if text in ('baseq2', 'quake', 'quake2'):
+        return ROUTE_SAVE_BASEQ2
+    return ROUTE_SAVE_POCKETBOT
+
+
+def game_route_dirs(game_root: Path) -> tuple[Path, Path]:
+    """pocketbot/routes and baseq2/routes beside the game executable."""
+    root = Path(game_root)
+    return root / 'pocketbot' / 'routes', root / 'baseq2' / 'routes'
+
+
+def save_route_dir(game_root: Path, choice: str) -> Path:
+    """Folder that receives a downloaded route. The other folder is left alone."""
+    pocketbot, baseq2 = game_route_dirs(game_root)
+    if route_save_choice(choice) == ROUTE_SAVE_BASEQ2:
+        return baseq2
+    return pocketbot
+
+
+def richer_local_route(folders: list[Path], map_name: str) -> tuple[bytes | None, RouteInfo | None]:
+    """The richer .rt3/.rtz for this map across every folder, or nothing."""
+    best_data: bytes | None = None
+    best: RouteInfo | None = None
+    for folder in folders:
+        data, info = local_route(folder, map_name)
+        if data is None or info is None:
+            continue
+        if best is None or route_rank(info) > route_rank(best):
+            best_data, best = data, info
+    return best_data, best
+
+
+def route_upload_body(data: bytes) -> bytes:
+    """Base64, so the request body contains no zero byte for DreamHost to reject."""
+    return base64.b64encode(data)
+
+
+def _transfer_failure(status: int, body: bytes) -> str:
+    if status == 0:
+        return 'no response'
+    if body.lstrip().startswith(b'{'):
+        try:
+            payload = json.loads(body.decode('utf-8', errors='replace') or '{}')
+        except json.JSONDecodeError:
+            payload = None
+        if isinstance(payload, dict):
+            reason = str(payload.get('error') or '').strip()
+            if reason:
+                return reason
+    return f'HTTP {status}'
+
+
 def install_shared_route(routes: Path, map_name: str, data: bytes) -> str:
     """Write a downloaded route when it is richer than what is already here.
 
@@ -322,17 +380,34 @@ class RouteSync:
             return True
         return str(var.get()).strip().lower() in ('1', 'true', 'yes')
 
-    def routes_dir(self) -> Path | None:
+    def game_root(self) -> Path | None:
         exe_var = self.app.vars.get('exe')
         if exe_var is None:
             return None
         exe = Path(str(exe_var.get()).strip())
         if not exe.is_file():
             return None
-        return exe.parent / 'pocketbot' / 'routes'
+        return exe.parent
+
+    def save_choice(self) -> str:
+        var = self.app.vars.get('route_save_folder')
+        raw = var.get() if var is not None else ROUTE_SAVE_POCKETBOT
+        return route_save_choice(str(raw))
+
+    def read_dirs(self) -> list[Path] | None:
+        root = self.game_root()
+        if root is None:
+            return None
+        return list(game_route_dirs(root))
+
+    def save_dir(self) -> Path | None:
+        root = self.game_root()
+        if root is None:
+            return None
+        return save_route_dir(root, self.save_choice())
 
     def request(self, names) -> None:
-        if not self.enabled() or self.routes_dir() is None:
+        if not self.enabled() or self.game_root() is None:
             return
         added = 0
         with self._lock:
@@ -351,13 +426,13 @@ class RouteSync:
                 self._events[name] = threading.Event()
                 added += 1
         if added:
-            self._status(f'Fetching routes for {added} map{"s" if added != 1 else ""}.')
+            self._status(f'Syncing routes for {added} map{"s" if added != 1 else ""}.')
             self._ensure_thread()
             self._wake.set()
 
     def prepare(self, names, routes: Path | None = None) -> None:
         """Queue these maps and give in-flight downloads a short head start."""
-        folder = routes or self.routes_dir()
+        folder = routes or self.save_dir()
         if folder is not None:
             self._session_dir = folder
             self._session_mark = time.time()
@@ -378,14 +453,26 @@ class RouteSync:
                 break
             event.wait(remaining)
 
+    def _share_folders(self) -> list[Path]:
+        folders = self.read_dirs()
+        if folders:
+            return folders
+        if self._session_dir is not None:
+            return [self._session_dir]
+        return []
+
     def share_session(self) -> None:
-        folder = self._session_dir
         mark = self._session_mark
-        if not self.enabled() or folder is None or not folder.is_dir():
+        folders = [folder for folder in self._share_folders() if folder.is_dir()]
+        if not self.enabled() or not folders:
             return
         names = []
-        try:
-            for path in folder.iterdir():
+        for folder in folders:
+            try:
+                entries = list(folder.iterdir())
+            except OSError:
+                continue
+            for path in entries:
                 if not path.is_file():
                     continue
                 if path.suffix.lower() not in ('.rt3', '.rtz'):
@@ -396,8 +483,6 @@ class RouteSync:
                     names.append(path.stem)
                 except OSError:
                     continue
-        except OSError:
-            return
         unique = []
         seen = set()
         for name in names:
@@ -411,7 +496,7 @@ class RouteSync:
         if not unique:
             return
         threading.Thread(
-            target=self._share_names, args=(folder, unique), daemon=True, name='route-share',
+            target=self._share_names, args=(folders, unique), daemon=True, name='route-share',
         ).start()
 
     def download_all(self) -> None:
@@ -420,12 +505,15 @@ class RouteSync:
             return
         if self._bulk:
             return
-        folder = self.routes_dir()
-        if folder is None:
+        folder = self.save_dir()
+        read_dirs = self.read_dirs()
+        if folder is None or read_dirs is None:
             self._status('Set the game executable under Settings → General first.')
             return
         self._bulk = True
-        threading.Thread(target=self._download_all, args=(folder,), daemon=True, name='route-all').start()
+        threading.Thread(
+            target=self._download_all, args=(folder, read_dirs), daemon=True, name='route-all',
+        ).start()
 
     def _ensure_thread(self) -> None:
         with self._lock:
@@ -469,17 +557,19 @@ class RouteSync:
         try:
             if not self.enabled():
                 return
-            folder = self.routes_dir()
-            if folder is None:
+            save_dir = self.save_dir()
+            read_dirs = self.read_dirs()
+            if save_dir is None or read_dirs is None:
                 return
-            self._sync_one(folder, name, upload=True)
+            self._sync_one(save_dir, read_dirs, name, upload=True)
         except (OSError, URLError, TimeoutError, zipfile.BadZipFile):
+            self._status(f'Could not sync the route for {name}.')
             return
         finally:
             self._finish(name)
 
-    def _sync_one(self, folder: Path, name: str, *, upload: bool) -> str:
-        local_data, local = local_route(folder, name)
+    def _sync_one(self, save_dir: Path, read_dirs: list[Path], name: str, *, upload: bool) -> str:
+        local_data, local = richer_local_route(read_dirs, name)
         status, body = _http_bytes(f'{ROUTE_ORIGIN}/routes/{name}.rt3', 4.0)
         if status == 404:
             self._miss_until[name] = time.monotonic() + MISS_SECONDS
@@ -487,30 +577,39 @@ class RouteSync:
                 return self._upload(name, local_data)
             return 'missing'
         if status != 200 or len(body) > MAX_ROUTE_BYTES:
+            self._status(f'Could not download the route for {name} ({_transfer_failure(status, body)}).')
             return 'error'
         try:
             remote = parse_route(body)
         except RouteParseError:
+            self._status(f'The shared route for {name} could not be read.')
             return 'invalid'
-        if local is None or route_rank(remote) > route_rank(local):
-            result = install_shared_route(folder, name, body)
+        _saved, saved = local_route(save_dir, name)
+        result = 'kept'
+        if saved is None or route_rank(remote) > route_rank(saved):
+            result = install_shared_route(save_dir, name, body)
             if result == 'installed':
-                self._status(f'Fetched route for {name}.')
-            return result
-        if upload and route_rank(local) > route_rank(remote) and local_data is not None:
+                self._status(f'Synced route for {name}.')
+        if upload and local is not None and local_data is not None and route_rank(local) > route_rank(remote):
             return self._upload(name, local_data)
-        return 'kept'
+        return result
 
     def _upload(self, name: str, data: bytes) -> str:
         status, body = _http_bytes(
-            ROUTE_UPLOAD_URL, 8.0, data=data,
-            headers={'Content-Type': 'application/octet-stream', 'X-PocketBot-Map': name},
+            ROUTE_UPLOAD_URL, 8.0, data=route_upload_body(data),
+            headers={
+                'Content-Type': 'application/octet-stream',
+                'X-PocketBot-Map': name,
+                'X-PocketBot-Encoding': 'base64',
+            },
         )
         if status != 200:
+            self._status(f'Could not share the route for {name} ({_transfer_failure(status, body)}).')
             return 'error'
         try:
             payload = json.loads(body.decode('utf-8', errors='replace') or '{}')
         except json.JSONDecodeError:
+            self._status(f'Could not share the route for {name} (unexpected reply).')
             return 'error'
         kept = str(payload.get('kept') or '')
         if kept == 'uploaded':
@@ -520,13 +619,15 @@ class RouteSync:
         if kept == 'existing':
             self._status(f'Kept the shared route for {name}. It covers more.')
             return 'existing'
+        reason = str(payload.get('error') or '').strip() or 'unexpected reply'
+        self._status(f'Could not share the route for {name} ({reason}).')
         return 'error'
 
-    def _share_names(self, folder: Path, names: list[str]) -> None:
+    def _share_names(self, folders: list[Path], names: list[str]) -> None:
         for name in names:
             if not self.enabled():
                 return
-            local_data, local = local_route(folder, name)
+            local_data, local = richer_local_route(folders, name)
             if local_data is None or local is None:
                 continue
             status, body = _http_bytes(f'{ROUTE_ORIGIN}/routes/{name}.rt3', 4.0)
@@ -534,27 +635,29 @@ class RouteSync:
                 self._upload(name, local_data)
                 continue
             if status != 200:
+                self._status(f'Could not share the route for {name} ({_transfer_failure(status, body)}).')
                 continue
             try:
                 remote = parse_route(body)
             except RouteParseError:
+                self._upload(name, local_data)
                 continue
             if route_rank(local) > route_rank(remote):
                 self._upload(name, local_data)
 
-    def _download_all(self, folder: Path) -> None:
+    def _download_all(self, folder: Path, read_dirs: list[Path]) -> None:
         try:
             self._status('Downloading the shared route collection…')
             folder.mkdir(parents=True, exist_ok=True)
             installed = 0
             saw_collection = False
-            status, blob = _http_bytes(ROUTE_ZIP_URL, 60.0, limit=MAX_COLLECTION_BYTES)
-            if status == 200 and len(blob) <= MAX_COLLECTION_BYTES and blob[:2] == b'PK':
+            zip_status, blob = _http_bytes(ROUTE_ZIP_URL, 60.0, limit=MAX_COLLECTION_BYTES)
+            if zip_status == 200 and len(blob) <= MAX_COLLECTION_BYTES and blob[:2] == b'PK':
                 saw_collection = True
                 installed += self._unpack_zip(folder, blob)
-            status, body = _http_bytes(ROUTE_MANIFEST_URL, 8.0)
+            manifest_status, body = _http_bytes(ROUTE_MANIFEST_URL, 8.0)
             listing: dict = {}
-            if status == 200:
+            if manifest_status == 200:
                 saw_collection = True
                 try:
                     payload = json.loads(body.decode('utf-8', errors='replace') or '{}')
@@ -582,12 +685,14 @@ class RouteSync:
                         continue
                 except OSError:
                     pass
-                if self._sync_one(folder, name, upload=False) == 'installed':
+                if self._sync_one(folder, read_dirs, name, upload=False) == 'installed':
                     installed += 1
             if installed:
                 self._status(f'Updated {installed} shared route{"s" if installed != 1 else ""}.')
             elif saw_collection:
                 self._status('Shared routes are already up to date.')
+            elif zip_status not in (200, 404) or manifest_status not in (200, 404):
+                self._status('The shared route collection could not be downloaded.')
             else:
                 self._status('The shared route collection is empty.')
         except (OSError, URLError, TimeoutError, zipfile.BadZipFile):
