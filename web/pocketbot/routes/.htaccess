@@ -1,0 +1,8 @@
+Options -Indexes
+<FilesMatch "\.(php|bak|part)$">
+    Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteBase /pocketbot/routes/
+RewriteRule ^([a-z0-9_.-]{1,80})\.rt3$ /pocketbot/serve-route.php?map=$1 [L]

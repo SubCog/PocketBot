@@ -12,6 +12,7 @@ import shutil
 import threading
 import zipfile
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -71,6 +72,102 @@ PACKS: tuple[ContentPack, ...] = (
     ),
 )
 PACK_BY_KEY = {pack.key: pack for pack in PACKS}
+
+
+def install_root_key(quake_root: Path) -> str:
+    """Stable library key for one Quake II folder."""
+    try:
+        text = str(Path(quake_root).resolve())
+    except OSError:
+        text = str(quake_root)
+    return text.casefold()
+
+
+def remember_install(history: dict, quake_root: Path, dest: str, pack_key: str, when: str) -> None:
+    """Record a finished pack install. dest is 'quake' or 'pocketbot'."""
+    root = history.setdefault(install_root_key(quake_root), {})
+    if not isinstance(root, dict):
+        root = {}
+        history[install_root_key(quake_root)] = root
+    bucket = root.setdefault(dest, {})
+    if not isinstance(bucket, dict):
+        bucket = {}
+        root[dest] = bucket
+    bucket[pack_key] = when
+
+
+def lookup_install(history: dict, quake_root: Path, dest: str, pack_key: str) -> str:
+    """ISO time of the last install, or '' when this launcher has not installed it."""
+    root = history.get(install_root_key(quake_root))
+    if not isinstance(root, dict):
+        return ''
+    bucket = root.get(dest)
+    if not isinstance(bucket, dict):
+        return ''
+    value = bucket.get(pack_key)
+    return str(value).strip() if value else ''
+
+
+# A bulk Tastyspleen extract leaves far more entries than a stock Quake II folder.
+_OBSERVED_MIN = {
+    'env': 100,
+    'maps': 200,
+    'players': 40,
+    'sound': 80,
+    'textures': 200,
+}
+
+
+def _iso_from_mtime(mtime: float) -> str:
+    return datetime.fromtimestamp(mtime).astimezone().isoformat(timespec='seconds')
+
+
+def observed_install(quake_root: Path, dest: str, pack: ContentPack) -> str:
+    """ISO time inferred from files already in the game folder, or ''.
+
+    Used when this launcher has no saved install record. The high-res pak
+    matches by name and size. The zip packs match when their folder holds
+    a bulk extract, and the date is that folder's last change.
+    """
+    base = Path(quake_root) / ('pocketbot' if dest == 'pocketbot' else 'baseq2')
+    if pack.kind == 'pak':
+        path = base / pack.filename
+        try:
+            info = path.stat()
+        except OSError:
+            return ''
+        if not path.is_file() or info.st_size != pack.size:
+            return ''
+        return _iso_from_mtime(info.st_mtime)
+    minimum = _OBSERVED_MIN.get(pack.key)
+    anchor = base / pack.folder if pack.folder else None
+    if minimum is None or anchor is None or not anchor.is_dir():
+        return ''
+    found = 0
+    try:
+        with os.scandir(anchor) as scan:
+            for _entry in scan:
+                found += 1
+                if found >= minimum:
+                    break
+    except OSError:
+        return ''
+    if found < minimum:
+        return ''
+    try:
+        return _iso_from_mtime(anchor.stat().st_mtime)
+    except OSError:
+        return ''
+
+
+def format_install_time(iso: str) -> str:
+    """Turn a stored timestamp into a date and time for the Downloads page."""
+    try:
+        when = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    hour = when.strftime('%I').lstrip('0') or '12'
+    return f'{when.strftime("%B")} {when.day}, {when.year} at {hour}:{when.strftime("%M %p")}'
 
 
 def format_bytes(size: int) -> str:

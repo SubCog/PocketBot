@@ -78,21 +78,14 @@ def is_ctf_skin(skin: str) -> bool:
     return 'ctf' in tail.casefold()
 
 
-def role_selected_count(scope: str, models, skins, bots) -> int:
-    """How many appearances are checked for a role tab.
-
-    Select by model counts checked skins, or checked models before skins
-    exist. A preset counts enabled roster rows. Quake 2 defaults is the
-    one stock soldier skin.
-    """
-    if scope == SCOPE_Q2_DEFAULTS:
-        return 1
-    if scope == SCOPE_BY_MODEL:
-        chosen = {str(s) for s in (skins or []) if str(s).strip()}
-        if chosen:
-            return len(chosen)
-        return len({str(m) for m in (models or []) if str(m).strip()})
-    return sum(1 for bot in (bots or []) if getattr(bot, 'enabled', False))
+def spawn_count(text: str, *, fallback: int, upper: int) -> int:
+    """Parse a spawn field the same way it is saved for launch."""
+    try:
+        raw = str(text).strip()
+        value = int(raw) if raw else 0
+    except ValueError:
+        return fallback
+    return max(0, min(upper, value))
 
 
 def _clamp_role_pool(models, skins) -> tuple[set[str], set[str], bool]:
@@ -486,6 +479,7 @@ class PocketBotTab:
                              font=('Segoe UI', 12), justify='center')
         bot_entry.pack(anchor='w', pady=(4, 0), ipady=4)
         self.bot_num_var.trace_add('write', lambda *_: self.refresh_companions())
+        self.bot_num_var.trace_add('write', lambda *_: self._update_role_tab('squad'))
         ttk.Label(count_row, text='Max deployed (0=unlimited)',
                   style='PanelMuted.TLabel').pack(anchor='w', pady=(10, 0))
         tk.Entry(count_row, textvariable=self.max_deployed_squad_var, width=5,
@@ -526,6 +520,13 @@ class PocketBotTab:
 
     def _build_rescue_page(self, page: ttk.Frame):
         settings, right = self._role_page_shell(page)
+        top = ttk.Frame(settings, style='Panel.TFrame')
+        top.pack(fill='x', padx=12, pady=(10, 4))
+        ttk.Label(top, text='Min rescues per level', style='PanelMuted.TLabel').grid(
+            row=0, column=0, sticky='w', pady=3)
+        ttk.Entry(top, textvariable=self.inject_min_var, width=8).grid(
+            row=0, column=1, sticky='w', padx=8, pady=3)
+        self.inject_min_var.trace_add('write', lambda *_: self._update_role_tab('rescue'))
         self._skill_row(
             settings, 'RESCUE SKILL', self.rescue_skill_var,
             hint='Combat skill for freed prisoners once they join as rescue bots.')
@@ -536,7 +537,6 @@ class PocketBotTab:
         for i, (label, var) in enumerate((
             ('Rescue lives (0=unlimited)', self.lives_var),
             ('Rescue health (0=invuln, max 9999)', self.rhealth_var),
-            ('Min rescues per level', self.inject_min_var),
             ('Max deployed (0=unlimited)', self.max_deployed_rescue_var),
         )):
             ttk.Label(grid, text=label, style='PanelMuted.TLabel').grid(row=i, column=0, sticky='w', pady=3)
@@ -568,6 +568,7 @@ class PocketBotTab:
         )):
             ttk.Label(grid, text=label, style='PanelMuted.TLabel').grid(row=i, column=0, sticky='w', pady=3)
             ttk.Entry(grid, textvariable=var, width=8).grid(row=i, column=1, sticky='w', padx=8, pady=3)
+        self.enemy_num_var.trace_add('write', lambda *_: self._update_role_tab('enemy'))
         self._skill_row(
             settings, 'ENEMY SKILL', self.enemy_skill_var,
             hint='Combat skill for hostile Eraser bots (`pb_enemy_skill`).')
@@ -655,10 +656,7 @@ class PocketBotTab:
         self._refresh_enemy_summary()
 
     def requested_bot_num(self) -> int:
-        try:
-            return max(0, min(32, int(self.bot_num_var.get().strip() or 0)))
-        except ValueError:
-            return 0
+        return spawn_count(self.bot_num_var.get(), fallback=0, upper=32)
 
     def collect_prefs(self) -> dict:
         prefs = dict(DEFAULT_PREFS)
@@ -668,10 +666,7 @@ class PocketBotTab:
         prefs['pb_squad_skill'] = skill_from_label(self.squad_skill_var.get())
         prefs['pb_rescue_skill'] = skill_from_label(self.rescue_skill_var.get())
         prefs['pb_enemy_skill'] = skill_from_label(self.enemy_skill_var.get())
-        try:
-            prefs['pb_enemy_num'] = max(0, min(16, int(self.enemy_num_var.get() or 0)))
-        except ValueError:
-            prefs['pb_enemy_num'] = 0
+        prefs['pb_enemy_num'] = spawn_count(self.enemy_num_var.get(), fallback=0, upper=16)
         try:
             prefs['pb_enemy_leash'] = max(1, min(10, int(self.enemy_leash_var.get() or 3)))
         except ValueError:
@@ -709,10 +704,7 @@ class PocketBotTab:
         prefs['pb_tether_breach_time'] = int(self.breach_var.get() or 7)
         prefs['pb_rescue_lives'] = int(self.lives_var.get() or 1)
         prefs['pb_rescue_health'] = max(0, min(9999, int(self.rhealth_var.get() or 100)))
-        try:
-            prefs['pb_rescue_inject_min'] = max(0, min(16, int(self.inject_min_var.get() or 0)))
-        except ValueError:
-            prefs['pb_rescue_inject_min'] = 1
+        prefs['pb_rescue_inject_min'] = spawn_count(self.inject_min_var.get(), fallback=1, upper=16)
         rescue_scope = self.rescue_scope_var.get()
         if rescue_scope == SCOPE_Q2_DEFAULTS:
             prefs['pb_rescue_mode'] = 'soldier'
@@ -1662,13 +1654,12 @@ class PocketBotTab:
         self._refresh_role(role)
         self.save_prefs()
 
-    def _role_selected_count(self, role: str) -> int:
-        return role_selected_count(
-            self._role_scope_var(role).get(),
-            self._role_models(role),
-            self._role_skins(role),
-            self._role_bots(role),
-        )
+    def _role_spawn_count(self, role: str) -> int:
+        if role == 'squad':
+            return self.requested_bot_num()
+        if role == 'rescue':
+            return spawn_count(self.inject_min_var.get(), fallback=1, upper=16)
+        return spawn_count(self.enemy_num_var.get(), fallback=0, upper=16)
 
     def _update_role_tab(self, role: str) -> None:
         titles = {
@@ -1685,7 +1676,7 @@ class PocketBotTab:
         notebook = getattr(self, 'notebook', None)
         if notebook is None or page is None:
             return
-        text = f'  {titles[role]} ({self._role_selected_count(role)})  '
+        text = f'  {titles[role]} ({self._role_spawn_count(role)})  '
         try:
             notebook.tab(page, text=text)
         except tk.TclError:
@@ -2147,6 +2138,8 @@ class PocketBotTab:
             self.app.log_interpreter = None
             self.app.log_positions = {}
             self.app.log_remainders = {}
+            if hasattr(self.app, 'route_sync'):
+                self.app.route_sync.prepare([map_name], mod_dir / 'routes')
             self.app.process = subprocess.Popen(args, cwd=exe.parent)
             self.app.status('PocketBot launched: ' + subprocess.list2cmdline(args))
         except (OSError, ValueError) as exc:

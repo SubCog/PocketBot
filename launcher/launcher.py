@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import queue
 import shutil
+from datetime import datetime
 import threading
 import random
 import subprocess
@@ -99,6 +100,7 @@ from bot_selection_panel import BotSelectionPanel
 from challenge_campaign import ChallengeCampaign
 from content_packs import (
     PACKS, ContentPackError, InstallCancelled, download_file, extract_zip,
+    format_install_time, lookup_install, observed_install, remember_install,
     format_bytes, install_pak, partial_path,
 )
 from loading_cover import LoadingCover
@@ -111,6 +113,7 @@ from launcher_update import (
 )
 from pocketbot_launch import build_spawn_roster
 from pocketbot_tab import PocketBotTab
+from route_sync import RouteSync
 from search_field import install_search_styles, search_entry
 
 BG = '#111827'
@@ -156,6 +159,7 @@ DEFAULTS = {
     'game_type': 'Automatic / mod default', 'use_runes': 0,
     'queue_random': 0, 'weapon_mode': 'Normal arsenal', 'onegun_weapon': '4', 'use_replacelist': 0, 'replace_file': 'replace.lst',
     'route_extra_paths': '',
+    'share_routes': 1,
     # Which game DLL Arena / Challenges use.
     'eraser_dll': ERASER_DLL_POCKETBOT_MATCH,
 
@@ -410,7 +414,8 @@ class ContentPackDialog:
         self.quake_root = Path()
         self._cancel = None
         self._bar_mode = ''
-        self.checks = {}
+        self.pack_buttons = {}
+        self.pack_status_labels = {}
         host = ttk.Frame(parent)
         host.pack(fill='both', expand=True, padx=8, pady=8)
         self.window = host
@@ -422,20 +427,11 @@ class ContentPackDialog:
             host,
             text=(
                 'These files come from tastyspleen.net/quake/downloads. '
-                'A file already on disk with the same name is replaced. Quit Quake II first.'
+                'Each pack has its own download. A pack already installed here shows the date, '
+                'and downloading it again replaces files of the same name. Quit Quake II first.'
             ),
             bg=BG, fg=MUTED, justify='left', wraplength=720,
         ).pack(anchor='w', padx=18, pady=(0, 10))
-        for pack in PACKS:
-            row = tk.Frame(host, bg=BG)
-            row.pack(fill='x', padx=18, pady=(0, 6))
-            var = tk.IntVar(value=0)
-            self.checks[pack.key] = var
-            ttk.Checkbutton(row, text=pack.title, variable=var).pack(side='left')
-            tk.Label(row, text=format_bytes(pack.size), bg=BG, fg=MUTED).pack(side='right')
-            tk.Label(
-                host, text=pack.detail, bg=BG, fg=MUTED, justify='left', wraplength=720,
-            ).pack(anchor='w', padx=36, pady=(0, 4))
         self.dest = tk.StringVar(value='quake')
         ttk.Radiobutton(
             host, text='Quake II folders', variable=self.dest, value='quake',
@@ -452,27 +448,104 @@ class ContentPackDialog:
             host,
             text='Installs the baseq2 portion into the pocketbot folder and skips the other mods, so the rest of the Quake II install stays as it is.',
             bg=BG, fg=MUTED, justify='left', wraplength=720,
-        ).pack(anchor='w', padx=40, pady=(0, 8))
+        ).pack(anchor='w', padx=40, pady=(0, 12))
+        for pack in PACKS:
+            block = tk.Frame(host, bg=BG)
+            block.pack(fill='x', padx=18, pady=(0, 12))
+            row = tk.Frame(block, bg=BG)
+            row.pack(fill='x')
+            tk.Label(
+                row, text=pack.title, bg=BG, fg=INK, font=('Segoe UI Semibold', 11),
+            ).pack(side='left')
+            tk.Label(
+                row, text=format_bytes(pack.size), bg=BG, fg=MUTED,
+            ).pack(side='left', padx=(10, 0))
+            button = ttk.Button(row, text='Download', style='Accent.TButton',
+                                command=lambda p=pack: self._start(p))
+            button.pack(side='right')
+            self.pack_buttons[pack.key] = button
+            tk.Label(
+                block, text=pack.detail, bg=BG, fg=MUTED, justify='left', wraplength=680,
+            ).pack(anchor='w', pady=(2, 0))
+            status = tk.Label(block, text='Not downloaded yet.', bg=BG, fg=MUTED, anchor='w')
+            status.pack(anchor='w', pady=(2, 0))
+            self.pack_status_labels[pack.key] = status
+        self.dest.trace_add('write', lambda *_: self._refresh_install_notes())
+        exe_var = app.vars.get('exe')
+        if exe_var is not None:
+            exe_var.trace_add('write', lambda *_: self._refresh_install_notes())
+        self._refresh_install_notes()
         self.bar = ttk.Progressbar(host, style='Teal.Horizontal.TProgressbar', mode='determinate')
-        self.bar.pack(fill='x', padx=18, pady=(4, 4))
-        self.detail = tk.StringVar(value='Choose one or more packs.')
+        self.bar.pack(fill='x', padx=18, pady=(8, 4))
+        self.detail = tk.StringVar(value='')
         tk.Label(host, textvariable=self.detail, bg=BG, fg=INK, justify='left', wraplength=720).pack(
             anchor='w', padx=18, pady=(0, 8))
-        buttons = ttk.Frame(host)
-        buttons.pack(anchor='w', padx=18, pady=(0, 16))
-        self.install_btn = ttk.Button(buttons, text='Install', style='Accent.TButton', command=self._start)
-        self.install_btn.pack(side='left', padx=(0, 8))
-        self.cancel_btn = ttk.Button(buttons, text='Cancel', command=self._cancel_download, state='disabled')
-        self.cancel_btn.pack(side='left')
+        self.cancel_btn = ttk.Button(host, text='Cancel', command=self._cancel_download, state='disabled')
+        self.cancel_btn.pack(anchor='w', padx=18, pady=(0, 8))
+        routes = tk.Frame(host, bg=BG)
+        routes.pack(fill='x', padx=18, pady=(4, 16))
+        ttk.Checkbutton(
+            routes, text='Fetch and share route files',
+            variable=app.vars['share_routes'],
+        ).pack(anchor='w')
+        tk.Label(
+            routes,
+            text=(
+                'Queued maps pick up a shared route before launch. A route you walk is uploaded '
+                'when it covers more than the one already shared. Files stay in pocketbot/routes.'
+            ),
+            bg=BG, fg=MUTED, justify='left', wraplength=720,
+        ).pack(anchor='w', pady=(4, 8))
+        ttk.Button(
+            routes, text='Download all shared routes',
+            command=app.route_sync.download_all,
+        ).pack(anchor='w')
 
-    def _selected(self):
-        return [pack for pack in PACKS if self.checks[pack.key].get()]
+    def _install_history(self) -> dict:
+        history = self.app.lib.state.get('content_installs')
+        if not isinstance(history, dict):
+            history = {}
+            self.app.lib.state['content_installs'] = history
+        return history
+
+    def _refresh_install_notes(self):
+        exe_var = self.app.vars.get('exe')
+        exe = Path(exe_var.get().strip()) if exe_var is not None else Path()
+        history = self.app.lib.state.get('content_installs')
+        if not isinstance(history, dict):
+            history = {}
+        dest = 'pocketbot' if self.dest.get() == 'pocketbot' else 'quake'
+        root = exe.parent if exe.is_file() else None
+        for pack in PACKS:
+            label = self.pack_status_labels.get(pack.key)
+            button = self.pack_buttons.get(pack.key)
+            if label is None or button is None:
+                continue
+            when = lookup_install(history, root, dest, pack.key) if root is not None else ''
+            if not when and root is not None:
+                when = observed_install(root, dest, pack)
+            if when:
+                label.configure(text=f'Downloaded {format_install_time(when)}.', fg=TEAL)
+                button.configure(text='Download again', style='TButton')
+            else:
+                label.configure(text='Not downloaded yet.', fg=MUTED)
+                button.configure(text='Download', style='Accent.TButton')
+
+    def _remember_install(self, pack) -> None:
+        when = datetime.now().astimezone().isoformat(timespec='seconds')
+        remember_install(self._install_history(), self.quake_root, self.dest.get(), pack.key, when)
+        try:
+            self.app.lib.save()
+        except OSError:
+            pass
+        self._refresh_install_notes()
 
     def _set_busy(self, busy: bool):
         state = 'disabled' if busy else 'normal'
         self._set_choice_state(state)
+        for button in self.pack_buttons.values():
+            button.configure(state=state)
         self.cancel_btn.configure(state='normal' if busy else 'disabled')
-        self.install_btn.configure(state='disabled' if busy else 'normal')
 
     def _set_choice_state(self, state: str):
         def walk(widget):
@@ -482,13 +555,10 @@ class ContentPackDialog:
                 walk(child)
         walk(self.window)
 
-    def _start(self):
+    def _start(self, pack):
         if self._cancel is not None:
             return
-        selected = self._selected()
-        if not selected:
-            self.detail.set('Choose one or more packs.')
-            return
+        selected = [pack]
         exe = Path(self.app.vars['exe'].get().strip())
         if not exe.is_file():
             messagebox.showinfo(
@@ -595,7 +665,8 @@ class ContentPackDialog:
             self.bar.configure(mode='indeterminate', maximum=100)
             self.bar.start(12)
             self._bar_mode = 'indeterminate'
-        self.detail.set(f'{index} of {count}: {title}. Connecting…')
+        prefix = title if count == 1 else f'{index} of {count}: {title}'
+        self.detail.set(f'{prefix}. Connecting…')
 
     def _show_progress(self, title: str, phase: str, done: int, total: int, index: int, count: int):
         if not self.window.winfo_exists():
@@ -605,7 +676,7 @@ class ContentPackDialog:
             self.bar.configure(mode='determinate')
             self._bar_mode = 'determinate'
         self.bar.configure(maximum=max(total, 1), value=min(done, total))
-        which = f'{index} of {count}: {title}'
+        which = title if count == 1 else f'{index} of {count}: {title}'
         if phase == 'download':
             self.detail.set(f'{which}. Downloading {done // (1024 * 1024)} of {max(total, 1) // (1024 * 1024)} MB.')
         else:
@@ -638,6 +709,8 @@ class ContentPackDialog:
         names = ', '.join(pack.title for pack, _count in rows)
         files = sum(count for _pack, count in rows)
         self.detail.set(f'Installed {files:,} files from {names}.')
+        for pack, _count in rows:
+            self._remember_install(pack)
         self._refresh_library({pack.key for pack, _count in rows})
         where = 'the pocketbot folder' if self.dest.get() == 'pocketbot' else 'the Quake II folders'
         self.app.status(f'Installed {names} into {where}.')
@@ -790,6 +863,7 @@ class Launcher(tk.Tk):
         # Shared settings vars (used by mode gear panels and launch).
         self.vars['exe'] = tk.StringVar()
         self.vars['mod'] = tk.StringVar()
+        self.vars['share_routes'] = tk.IntVar(value=1)
         self.vars['balance_profile'] = tk.StringVar()
         self.vars['eraser_dll'] = tk.StringVar()
 
@@ -836,12 +910,15 @@ class Launcher(tk.Tk):
         self.gear_summaries = {}
         self._mode_notebooks = {}
 
+        self.route_sync = RouteSync(self)
         self._build_eraser_mode()
         self._build_pocketbot_mode()
         self._build_challenge_mode()
         self._build_settings_mode()
         self.vars['exe'].trace_add('write', lambda *_: self._sync_gear_summaries())
         self.vars['mod'].trace_add('write', lambda *_: self._sync_gear_summaries())
+        self.vars['exe'].trace_add('write', lambda *_: self._prefetch_queued_routes())
+        self.vars['share_routes'].trace_add('write', lambda *_: self._prefetch_queued_routes())
 
         self.status_var = tk.StringVar()
         tk.Label(self, textvariable=self.status_var, bg=BG, fg=MUTED, anchor='w',
@@ -1447,11 +1524,18 @@ class Launcher(tk.Tk):
         if cover is not None:
             cover.hide()
 
+    def _prefetch_queued_routes(self):
+        if not getattr(self, '_startup_finished', False) or not hasattr(self, 'route_sync'):
+            return
+        self.route_sync.request(self.lib.state.get('queue') or [])
+
     def _finish_startup(self) -> None:
         if self._startup_finished:
             return
         self._startup_finished = True
         self._hide_loading()
+        if hasattr(self, 'route_sync'):
+            self.route_sync.request(self.lib.state.get('queue') or [])
         # Auto-open setup if the active mode is incomplete.
         self._ensure_mode_ready(self._mode)
         self._offer_update()
@@ -3137,16 +3221,26 @@ class Launcher(tk.Tk):
         selected = list(self.map_tree.selection())
         if not selected: return
         q = self.lib.state['queue']
+        added = []
         for name in selected:
-            if name not in q: q.append(name)
+            if name not in q:
+                q.append(name)
+                added.append(name)
         self._save_queue()
+        if added and hasattr(self, 'route_sync'):
+            self.route_sync.request(added)
         self.status(f'Added {len(selected)} map(s) to the queue.')
 
     def add_all_filtered(self):
         q = self.lib.state['queue']
+        added = []
         for rec in self._filtered():
-            if rec.name not in q: q.append(rec.name)
+            if rec.name not in q:
+                q.append(rec.name)
+                added.append(rec.name)
         self._save_queue()
+        if added and hasattr(self, 'route_sync'):
+            self.route_sync.request(added)
 
     def move_queue(self, direction):
         sel = self.queue_list.curselection()
@@ -3506,6 +3600,8 @@ class Launcher(tk.Tk):
             first_map = args[-1]  # selected opening map, possibly randomized
             self.log_interpreter = LogInterpreter(known, first_map)
             self.seen_maps = set()
+            if hasattr(self, 'route_sync'):
+                self.route_sync.prepare(q, mod_dir / 'routes')
             self.process = subprocess.Popen(args, cwd=exe.parent)
             record = {'started': now_iso(), 'mode': settings['mode'], 'queue_size': len(q), 'first_map': first_map, 'pid': self.process.pid}
             self.lib.state['sessions'].append(record)
@@ -3597,6 +3693,8 @@ class Launcher(tk.Tk):
         opening another dialog from that loop closes the launcher on Windows,
         so the scan waits until the results window has returned.
         """
+        if hasattr(self, 'route_sync'):
+            self.route_sync.share_session()
         if self.challenge_campaign.awaiting_result:
             self.after(100, lambda code=exit_code: self._finish_challenge(code))
             return

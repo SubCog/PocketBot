@@ -8,14 +8,19 @@ from tempfile import TemporaryDirectory
 
 from content_packs import (
     PACKS,
+    ContentPack,
     ContentPackError,
     InstallCancelled,
     bytes_required,
     download_file,
     extract_zip,
     format_bytes,
+    format_install_time,
     install_pak,
+    lookup_install,
+    observed_install,
     placed_path,
+    remember_install,
     safe_member,
 )
 
@@ -46,6 +51,37 @@ def _sample_zip() -> bytes:
         archive.writestr('baseq2/maps/../../evil.txt', b'nope')
         archive.writestr('../evil.txt', b'nope')
     return buf.getvalue()
+
+
+class InstallHistoryTests(unittest.TestCase):
+    def test_history_is_kept_per_folder_and_destination(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            history = {}
+            remember_install(history, root, 'quake', 'maps', '2026-12-03T13:04:00')
+            self.assertEqual(lookup_install(history, root, 'quake', 'maps'), '2026-12-03T13:04:00')
+            self.assertEqual(lookup_install(history, root, 'pocketbot', 'maps'), '')
+            self.assertEqual(format_install_time('2026-12-03T13:04:00'), 'December 3, 2026 at 1:04 PM')
+            self.assertEqual(format_install_time('not-a-date'), 'not-a-date')
+
+    def test_existing_files_count_as_a_previous_download(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            pak = ContentPack('hires', 'Q2Max', 'q2max_hires_textures.pak', 4, 'pak', '', '')
+            dest = root / 'pocketbot' / pak.filename
+            dest.parent.mkdir()
+            dest.write_bytes(b'PACK')
+            self.assertTrue(observed_install(root, 'pocketbot', pak))
+            self.assertEqual(observed_install(root, 'quake', pak), '')
+            players = ContentPack('players', 'Player models', 'all-players.zip', 1, 'zip', 'players', '')
+            models = root / 'baseq2' / 'players'
+            models.mkdir(parents=True)
+            for index in range(3):
+                (models / f'm{index}').mkdir()
+            self.assertEqual(observed_install(root, 'quake', players), '')
+            for index in range(40):
+                (models / f'extra{index}').mkdir()
+            self.assertTrue(observed_install(root, 'quake', players))
 
 
 class PathTests(unittest.TestCase):

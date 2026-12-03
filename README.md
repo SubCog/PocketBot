@@ -30,7 +30,7 @@ Ryan Feltrin required this notice in any modified Eraser:
 1. Install Quake II. PocketBot does not ship `pak0.pak` or any other retail game data.
 2. Download KMQuake2 (`kmquake2.exe` or `kmquake2_x64.exe`) from [Knightmare's site](https://www.markshan.com/knightmare/). If the launcher opens and the game folder has neither engine, it offers the latest test build from [kmq2.toastednet.org](http://kmq2.toastednet.org/download_testbuilds.htm).
 3. Download the [latest PocketBot release](https://github.com/SubCog/PocketBot/releases/latest). Copy its `pocketbot` folder next to `kmquake2.exe`. That folder holds the game DLL, `chat.txt`, and the route files. Copy each folder inside the release's `baseq2/players` into your Quake II `baseq2/players` directory, and leave the stock `male`, `female`, and `cyborg` folders in place. Those extras are Amber and Faerie by Brian Collins, and Beelzabub by Citrus Frog. Each folder includes its original readme.
-4. Start `PocketBot_Launcher.exe` from the release. In Settings → General, choose `kmquake2.exe`. The `pocketbot` folder sits beside it. Settings → Downloads can fetch maps, player models, sounds, environments, textures, and the Q2Max high-res texture pak from tastyspleen.net. Install them into the Quake II folders, or put the baseq2 portion into the pocketbot folder only.
+4. Start `PocketBot_Launcher.exe` from the release. In Settings → General, choose `kmquake2.exe`. The `pocketbot` folder sits beside it. Settings → Downloads can fetch maps, player models, sounds, environments, textures, and the Q2Max high-res texture pak from tastyspleen.net. Each pack has its own download, and the page remembers when it was installed. Install them into the Quake II folders, or put the baseq2 portion into the pocketbot folder only.
 
 Maps, bot pools, ratings, and challenge progress are stored in `%APPDATA%\EraserUltraLauncher\`. Replacing this folder does not reset them. The launcher writes its own config into the mod folder when you launch. It does not replace Quake II's `config.cfg` or `autoexec.cfg`.
 
@@ -44,13 +44,15 @@ The left side lists Campaign Coop, Arena, Challenges, and Settings. Campaign Coo
 
 **Challenges** are single missions. A tile can be deathmatch, PocketBot coop, or an objectives mission. Stars and best times are kept per difficulty.
 
-Arena uses the PocketBot DLL with `pocketbots 0`, so campaign rescue and the leash stay off and the game plays as Eraser Ultra deathmatch. Settings is in the left nav. General holds the game executable and the update check. Game Settings holds field of view, the frame cap, and player preferences. Downloads fetches Tastyspleen packs. Check for updates looks on GitHub for a newer PocketBot release.
+Arena uses the PocketBot DLL with `pocketbots 0`, so campaign rescue and the leash stay off and the game plays as Eraser Ultra deathmatch. Settings is in the left nav. General holds the game executable and the update check. Game Settings holds field of view, the frame cap, and player preferences. Downloads fetches Tastyspleen packs and can fetch and share route files. Check for updates looks on GitHub for a newer PocketBot release.
 
 In Arena, bot count is either a fixed number or the map's route score times **Bot density**. Density `1` keeps the map's number. `1.5` is half again as many. `0.5` is half.
 
 ## Route building
 
 On a deathmatch map, PocketBot can walk a route before the match. The route file is one `.rt3` per map, shared by single-player and deathmatch. Real pickups count: weapons, ammo, armor, powerups, and large health. Shards, small health, and pickups in lava or slime do not. The percentage uses the original item list.
+
+Fetch and share route files is on by default. Queued maps are checked against the shared collection before launch. A richer shared route is downloaded. A route saved on your machine is uploaded when it covers more than the shared copy. Download all shared routes pulls the whole collection.
 
 While mapping, bots are held.
 

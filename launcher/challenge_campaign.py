@@ -2017,6 +2017,8 @@ class ChallengeCampaign:
                 objectives=[{'id': 'map_clear', 'type': 'map_clear'}],
             )
             args=pocketbot_args(exe,mod,c['map'],skill=int(c['skill']),bot_num=bot_num,prefs=prefs)
+            if hasattr(a, 'route_sync'):
+                a.route_sync.prepare([c['map']], mod_dir / 'routes')
             settings=a.get_settings()
             self._begin_watch(exe,mod,c['map'],settings)
             self.score_status.set('Scores: PocketBot coop — polling pb_match_result.json')
@@ -2119,6 +2121,8 @@ class ChallengeCampaign:
                     f'Scores: probing UDP {self.score_port}; polling pb_match_result.json')
             else:
                 self.score_status.set(f'Scores: probing localhost UDP port {self.score_port} (experimental)')
+            if hasattr(a, 'route_sync'):
+                a.route_sync.prepare([c['map']], mod_dir / 'routes')
             a.process=subprocess.Popen(args,cwd=exe.parent)
             self.active_index=self.selected_index
             self.end_signal=None

@@ -1,0 +1,10 @@
+Options -Indexes
+
+<Files "route_log.php">
+    Require all denied
+</Files>
+
+RewriteEngine On
+RewriteBase /pocketbot/
+RewriteRule ^routes\.zip$ serve-route.php?file=routes.zip [L]
+RewriteRule ^routes\.json$ serve-route.php?file=routes.json [L]
