@@ -10,6 +10,7 @@ import queue
 import time
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
+from search_field import search_entry
 from pathlib import Path
 from tkinter.scrolledtext import ScrolledText
 
@@ -886,7 +887,7 @@ class ChallengeCampaign:
         filters=ttk.Frame(panel);filters.pack(fill='x',pady=(10,8))
         query=tk.StringVar()
         ttk.Label(filters,text='Search').pack(side='left',padx=(0,7))
-        entry=ttk.Entry(filters,textvariable=query)
+        entry=search_entry(filters,textvariable=query)
         entry.pack(side='left',fill='x',expand=True)
         family=tk.StringVar(value='All families')
         families=sorted({map_family(r.name,r.family_override) for r in self.app.records})
@@ -1322,7 +1323,7 @@ class ChallengeCampaign:
             on_models_changed=lambda _sel: None,
             on_skins_changed=lambda _sel: None,
             on_include_ctf_changed=lambda: None,
-            on_scan_skins=lambda: None,
+            on_scan_skins=lambda done=None: done() if done else None,
             on_preset_save=lambda: None,
             on_preset_save_as=lambda: None,
             on_preset_rename=lambda: None,
@@ -1331,6 +1332,7 @@ class ChallengeCampaign:
             on_select_bot=self._preview_editor_bot,
             on_select_all_bots=lambda: self._set_editor_bots_enabled(True),
             on_unselect_all_bots=lambda: self._set_editor_bots_enabled(False),
+            on_roster_changed=self._refresh_editor_bots,
             roster_only=True,
         )
         self._editor_bot_panel.grid(row=0, column=0, sticky='nsew')
@@ -1985,7 +1987,7 @@ class ChallengeCampaign:
             exe=pb._resolve_pocketbot_exe(exe)
             if exe is None:
                 return
-            mod=prefs.get('pocketbot_mod','PocketBot')
+            mod=prefs.get('pocketbot_mod','pocketbot')
             if not (exe.parent/mod).is_dir():
                 messagebox.showerror('Missing PocketBot mod',
                     'Set the PocketBot mod folder on the PocketBot tab.');return
@@ -2015,6 +2017,8 @@ class ChallengeCampaign:
                 objectives=[{'id': 'map_clear', 'type': 'map_clear'}],
             )
             args=pocketbot_args(exe,mod,c['map'],skill=int(c['skill']),bot_num=bot_num,prefs=prefs)
+            if hasattr(a, 'route_sync'):
+                a.route_sync.prepare([c['map']], mod_dir / 'routes')
             settings=a.get_settings()
             self._begin_watch(exe,mod,c['map'],settings)
             self.score_status.set('Scores: PocketBot coop — polling pb_match_result.json')
@@ -2060,7 +2064,7 @@ class ChallengeCampaign:
             if not mod_name:
                 messagebox.showerror(
                     'Missing PocketBot mod',
-                    'Set the PocketBot mod folder under PocketBot → Setup before using match mode / Objectives.',
+                    'The pocketbot folder must sit beside the game executable chosen in Settings → General.',
                 )
                 return
         if not mod_name or Path(mod_name).name != mod_name or not (exe.parent/mod_name).is_dir():
@@ -2117,6 +2121,8 @@ class ChallengeCampaign:
                     f'Scores: probing UDP {self.score_port}; polling pb_match_result.json')
             else:
                 self.score_status.set(f'Scores: probing localhost UDP port {self.score_port} (experimental)')
+            if hasattr(a, 'route_sync'):
+                a.route_sync.prepare([c['map']], mod_dir / 'routes')
             a.process=subprocess.Popen(args,cwd=exe.parent)
             self.active_index=self.selected_index
             self.end_signal=None

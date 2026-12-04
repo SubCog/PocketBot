@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import tkinter as tk
 from tkinter import ttk
+
+from loading_cover import LoadingCover
+from search_field import search_entry
 from typing import Callable
 
 PANEL = '#192337'
@@ -58,7 +61,7 @@ class CheckListPanel(ttk.Frame):
             tk.Label(filter_row, text='Filter', bg=PANEL, fg=MUTED).pack(side='left', padx=(0, 6))
             self._filter_var = tk.StringVar()
             self._filter_var.trace_add('write', lambda *_: self._on_filter_changed())
-            self._filter_entry = ttk.Entry(filter_row, textvariable=self._filter_var)
+            self._filter_entry = search_entry(filter_row, textvariable=self._filter_var)
             self._filter_entry.pack(side='left', fill='x', expand=True)
             ttk.Button(filter_row, text='Clear', width=6,
                        command=self._clear_filter).pack(side='left', padx=(6, 0))
@@ -68,6 +71,8 @@ class CheckListPanel(ttk.Frame):
 
         body = ttk.Frame(self, style='Panel.TFrame')
         body.pack(fill='both', expand=True, pady=(6, 0))
+        self._list_body = body
+        self._loading_cover = LoadingCover(body, 'Loading…')
         # show='' hides the empty column-header band; data columns still render.
         self._tree = ttk.Treeview(
             body, columns=('mark', 'name'), show='',
@@ -83,6 +88,13 @@ class CheckListPanel(ttk.Frame):
         self._tree.bind('<Button-1>', self._on_click)
         self._tree.bind('<space>', self._on_space)
         self._rebuild_list()
+
+    def begin_loading(self, text: str = 'Loading…') -> None:
+        """Cover this list until the read that fills it has finished."""
+        self._loading_cover.show(text)
+
+    def end_loading(self) -> None:
+        self._loading_cover.hide()
 
     def set_items(self, items: list[str], *, keep_selection: bool = True):
         self._items = list(items)

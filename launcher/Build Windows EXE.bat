@@ -13,12 +13,12 @@ if not %errorlevel%==0 (
   pause
   exit /b 1
 )
-py -3 -m PyInstaller --noconfirm --clean --onefile --windowed --name EraserUltraLauncher launcher.py
+py -3 -m PyInstaller --noconfirm --clean PocketBot.spec
 if not %errorlevel%==0 (
   echo Build failed.
   pause
   exit /b 1
 )
 echo.
-echo Finished: dist\EraserUltraLauncher.exe
+echo Finished: dist\PocketBot_Launcher.exe
 pause

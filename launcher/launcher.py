@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import queue
+import shutil
+from datetime import datetime
 import threading
 import random
 import subprocess
@@ -35,7 +37,46 @@ def _ensure_stable_runtime() -> None:
     env['PYTHON_JIT'] = '0'
     env['_EU_LAUNCHER_REEXEC'] = '1'
     env.setdefault('PYTHONDONTWRITEBYTECODE', '1')
+    if getattr(sys, 'frozen', False):
+        env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+        for key in (
+            '_MEIPASS', '_MEIPASS2', '_PYI_APPLICATION_HOME_DIR',
+            '_PYI_ARCHIVE_FILE', '_PYI_PARENT_PROCESS_LEVEL', '_PYI_SPLASH_IPC',
+        ):
+            env.pop(key, None)
     os.execve(sys.executable, [sys.executable, *sys.argv], env)
+
+
+_splash_ready: bool | None = None
+
+
+def _splash_update(text: str) -> bool:
+    """Update the boot splash. It is only present in the packaged launcher."""
+    global _splash_ready
+    if not getattr(sys, 'frozen', False) or _splash_ready is False:
+        return False
+    try:
+        import pyi_splash
+        if not pyi_splash.is_alive():
+            _splash_ready = False
+            return False
+        pyi_splash.update_text(text)
+        _splash_ready = True
+        return True
+    except Exception:
+        _splash_ready = False
+        return False
+
+
+def _splash_close() -> None:
+    if not getattr(sys, 'frozen', False):
+        return
+    try:
+        import pyi_splash
+        if pyi_splash.is_alive():
+            pyi_splash.close()
+    except Exception:
+        pass
 
 
 _ensure_stable_runtime()
@@ -43,7 +84,9 @@ _ensure_stable_runtime()
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 
-from core import APP_VERSION, Library, LogInterpreter, make_launch_args, make_launch_config, write_launch_files, now_iso, compatible_map_type, effective_map_type, map_family, FAMILY_OPTIONS, map_author, author_menu_entries, author_row_label, author_row_name, lookup_tastyspleen_author, apply_map_default_bots, is_duel_count, describe_route_coverage, active_route_files, backup_active_routes, route_default_players
+from core import APP_VERSION, Library, LogInterpreter, make_launch_args, make_launch_config, write_launch_files, now_iso, compatible_map_type, effective_map_type, map_author, author_row_name, library_menu_entries, library_row_label, LIBRARY_ALL, LIBRARY_CATEGORIES, map_library_category, lookup_tastyspleen_author, apply_map_default_bots, is_duel_count, describe_route_coverage, active_route_files, backup_active_routes, route_default_players
+from lithium import LITHIUM_DEFAULTS
+from lithium_tab import build_lithium_page
 from balance import (SPECS, BALANCE_KEY_PREFIX, WISH_DEFAULTS, balanced_starters_preset,
                      default_balanced_settings, PROFILES, PROFILE_CLASSIC, START_WEAPONS, profile_cvar,
                      resolved_start_weapon, safe_weapon_roster, BOT_DAMAGE_PAIRS, player_bot_config_key)
@@ -57,10 +100,23 @@ from bot_presets import (
 from bot_roster import Bot, safe_random_bot, list_installed_skins, write_bot_config
 from bot_selection_panel import BotSelectionPanel
 from challenge_campaign import ChallengeCampaign
+from content_packs import (
+    PACKS, ContentPackError, InstallCancelled, download_file, extract_zip,
+    format_install_time, lookup_install, observed_install, remember_install,
+    format_bytes, install_pak, partial_path,
+)
+from loading_cover import LoadingCover
+from kmquake2_setup import (
+    KMQuake2Error, content_length, extract_engine, fetch_latest_build,
+    find_kmquake2, remove_obsolete_pk3,
+)
+from launcher_update import (
+    UpdateDialog, fetch_latest, recent_update_problem, should_offer,
+)
 from pocketbot_launch import build_spawn_roster
-from lithium import LITHIUM_DEFAULTS
-from lithium_tab import build_lithium_page
 from pocketbot_tab import PocketBotTab
+from route_sync import RouteSync
+from search_field import install_search_styles, search_entry
 
 BG = '#111827'
 PANEL = '#192337'
@@ -93,35 +149,31 @@ def level_rating_value(label):
             return number
     return 0
 
-# Eraser Setup → VERSION combobox (index ↔ eraser_dll + balance profile).
-VERSION_CLASSIC = '0.47b — Classic Eraser Ultra'
-VERSION_048 = '0.48 — KMQuake2 adaptation'
-VERSION_POCKETBOT_MATCH = 'PocketBot DLL — match mode'
-VERSION_CHOICES = (VERSION_POCKETBOT_MATCH, VERSION_048, VERSION_CLASSIC)
-ERASER_DLL_ULTRA = 'ultra'
 ERASER_DLL_POCKETBOT_MATCH = 'pocketbot_match'
 
 DEFAULTS = {
-    'exe': '', 'mod': 'eraser', 'mode': 'Local / LAN', 'hostname': 'PocketBot Server',
+    'exe': '', 'mod': 'pocketbot', 'mode': 'Local / LAN', 'hostname': 'PocketBot Server',
     'port': '27910', 'maxclients': '64', 'bot_num': '7', 'skill': '1',
     'bot_auto_skill': 0, 'bot_chat': 1, 'bot_calc_nodes': 1,
     'bot_density': '1', 'specify_bot_num': 0,
     'bot_free_clients': '2', 'bot_allow_client_commands': 0, 'teamplay': 0,
     'timelimit': '15', 'fraglimit': '30', 'ctffraglimit': '150', 'dmflags': '0',
-    'game_type': 'Automatic / mod default',
-    **LITHIUM_DEFAULTS,
+    'game_type': 'Automatic / mod default', 'use_runes': 0,
     'queue_random': 0, 'weapon_mode': 'Normal arsenal', 'onegun_weapon': '4', 'use_replacelist': 0, 'replace_file': 'replace.lst',
     'route_extra_paths': '',
+    'share_routes': 1,
+    'route_save_folder': 'pocketbot',
     # Which game DLL Arena / Challenges use.
     'eraser_dll': ERASER_DLL_POCKETBOT_MATCH,
 
     **{'bot_same_' + weapon: 1 for weapon in ('blaster','shotgun','sshotgun','machinegun','chaingun','rocketlauncher','hyperblaster','railgun','bfg')},
     'favorite_key': 'F9', 'favorite_hotkey': 0,
-    'game_fov': '', 'game_fps': '', 'game_fps_target': 'Auto (by profile)',
+    'game_fov': '110', 'game_fps': '', 'game_fps_target': 'Auto (by profile)',
     'game_sensitivity': '', 'game_crosshair': 'Keep game setting',
     'game_always_run': 'Keep game setting', 'game_weapon_hand': 'Keep game setting',
-    'game_show_weapon': 'Keep game setting', 'game_player_name': '',
+    'game_show_weapon': 'Keep game setting',     'game_player_name': '',
     **default_balanced_settings(),
+    **LITHIUM_DEFAULTS,
 }
 
 
@@ -130,9 +182,580 @@ def app_data_path() -> Path:
     return (Path(base) if base else Path.home() / '.config') / 'EraserUltraLauncher' / 'library.json'
 
 
+class KMQuake2Dialog:
+    """Prompt for Knightmare's engine and install the latest test build."""
+
+    def __init__(self, app, folder: Path | None):
+        self.app = app
+        self.folder = Path(folder) if folder else None
+        self._cancel = None
+        self._build = None
+        self._bar_mode = ''
+        win = tk.Toplevel(app)
+        self.window = win
+        win.title('KMQuake2 required')
+        win.configure(bg=BG)
+        win.transient(app)
+        win.grab_set()
+        win.resizable(False, False)
+        win.protocol('WM_DELETE_WINDOW', self._close)
+        tk.Label(
+            win, text='KMQuake2 required', bg=BG, fg=INK,
+            font=('Segoe UI Semibold', 14),
+        ).pack(anchor='w', padx=18, pady=(16, 6))
+        tk.Label(
+            win,
+            text=(
+                'PocketBot needs KMQuake2, Knightmare\'s Quake II engine. '
+                'It is not in the game folder yet.\n\n'
+                'Download and install the latest test build from kmq2.toastednet.org. '
+                'The zip includes kmquake2.exe and kmquake2_x64.exe. Files with the same '
+                'name are replaced. A read-only leftover is unlocked and written again. '
+                'A file that is still locked, such as one you missed while cleaning up, '
+                'is left as it is and the install continues. Quit Quake II first. '
+                'Older kmquake2.pk3 and kmquake2_extras.pk3 files are removed, which '
+                'this build\'s notes say to delete.'
+            ),
+            bg=BG, fg=MUTED, justify='left', wraplength=560,
+        ).pack(anchor='w', padx=18, pady=(0, 10))
+        self.folder_var = tk.StringVar(value=str(self.folder) if self.folder else 'No Quake II folder chosen')
+        tk.Label(win, textvariable=self.folder_var, bg=BG, fg=INK, wraplength=560, justify='left').pack(
+            anchor='w', padx=18, pady=(0, 8))
+        ttk.Button(win, text='Choose Quake II folder', command=self._browse).pack(anchor='w', padx=18, pady=(0, 8))
+        self.bar = ttk.Progressbar(win, style='Teal.Horizontal.TProgressbar', length=560, mode='indeterminate')
+        self.bar.pack(padx=18, pady=(4, 4))
+        self.bar.start(12)
+        self._bar_mode = 'indeterminate'
+        self.detail = tk.StringVar(value='Checking kmq2.toastednet.org for the latest build…')
+        tk.Label(win, textvariable=self.detail, bg=BG, fg=INK, justify='left', wraplength=560).pack(
+            anchor='w', padx=18, pady=(0, 8))
+        buttons = ttk.Frame(win)
+        buttons.pack(padx=18, pady=(0, 16))
+        self.install_btn = ttk.Button(
+            buttons, text='Download and install', style='Accent.TButton',
+            command=self._start, state='disabled',
+        )
+        self.install_btn.pack(side='left', padx=(0, 8))
+        ttk.Button(buttons, text='Not now', command=self._close).pack(side='left')
+        win.update_idletasks()
+        win.geometry(f'+{app.winfo_rootx() + 80}+{app.winfo_rooty() + 70}')
+        threading.Thread(target=self._lookup, daemon=True, name='KMQuake2Lookup').start()
+
+    def _lookup(self):
+        try:
+            url, date = fetch_latest_build()
+            size = content_length(url)
+        except (OSError, KMQuake2Error) as exc:
+            self.app.after(0, lambda e=exc: self._lookup_failed(e))
+            return
+        self.app.after(0, lambda u=url, d=date, n=size: self._lookup_ready(u, d, n))
+
+    def _lookup_failed(self, exc: Exception):
+        if not self.window.winfo_exists():
+            return
+        self._stop_bar()
+        self.detail.set(str(exc))
+
+    def _lookup_ready(self, url: str, date: str, size: int):
+        if not self.window.winfo_exists():
+            return
+        self._build = (url, date, size)
+        self._stop_bar()
+        self.detail.set(f'Latest test build is {date} ({format_bytes(size)}).')
+        self._refresh_install_button()
+
+    def _stop_bar(self):
+        if self._bar_mode == 'indeterminate':
+            self.bar.stop()
+            self.bar.configure(mode='determinate', maximum=1, value=0)
+            self._bar_mode = 'determinate'
+
+    def _browse(self):
+        chosen = filedialog.askdirectory(title='Choose the Quake II folder', parent=self.window)
+        if not chosen:
+            return
+        folder = Path(chosen)
+        if not (folder / 'baseq2').is_dir():
+            messagebox.showerror(
+                'KMQuake2',
+                'Choose the Quake II folder that contains baseq2.',
+                parent=self.window,
+            )
+            return
+        found = find_kmquake2(folder)
+        if found is not None:
+            self._use_engine(found)
+            return
+        self.folder = folder
+        self.folder_var.set(str(folder))
+        self._refresh_install_button()
+
+    def _refresh_install_button(self):
+        ready = (
+            self._cancel is None
+            and self._build is not None
+            and self.folder is not None
+            and (self.folder / 'baseq2').is_dir()
+        )
+        self.install_btn.configure(state='normal' if ready else 'disabled')
+
+    def _start(self):
+        if self._cancel is not None or self._build is None or self.folder is None:
+            return
+        url, date, size = self._build
+        cancel = threading.Event()
+        self._cancel = cancel
+        self.install_btn.configure(state='disabled')
+        name = url.rsplit('/', 1)[-1]
+        threading.Thread(
+            target=self._worker,
+            args=(url, date, size, name, cancel),
+            daemon=True,
+            name='KMQuake2Install',
+        ).start()
+
+    def _worker(self, url: str, date: str, size: int, name: str, cancel: threading.Event):
+        last = 0.0
+
+        def progress(phase, done, total):
+            nonlocal last
+            now = time.monotonic()
+            if done not in (0, total) and now - last < 0.25:
+                return
+            last = now
+            self.app.after(0, lambda p=phase, d=done, t=total: self._show_progress(date, p, d, t))
+
+        try:
+            self.app.after(0, lambda: self._show_connecting(date))
+            partial = partial_path(self.folder, name)
+            download_file(url, partial, expected_size=size, cancel=cancel, progress=lambda done, total: progress('download', done, total))
+            skipped: list[str] = []
+            engine = extract_engine(
+                partial, self.folder, cancel=cancel,
+                progress=lambda done, total: progress('install', done, total),
+                skipped=skipped,
+            )
+            partial.unlink(missing_ok=True)
+            removed = remove_obsolete_pk3(self.folder, skipped)
+        except InstallCancelled:
+            self.app.after(0, self._cancelled)
+            return
+        except (OSError, KMQuake2Error) as exc:
+            self.app.after(0, lambda e=exc: self._failed(e))
+            return
+        self.app.after(
+            0, lambda found=engine, gone=removed, left=list(skipped): self._use_engine(found, gone, left))
+
+    def _show_connecting(self, date: str):
+        if not self.window.winfo_exists():
+            return
+        if self._bar_mode != 'indeterminate':
+            self.bar.configure(mode='indeterminate', maximum=100)
+            self.bar.start(12)
+            self._bar_mode = 'indeterminate'
+        self.detail.set(f'Connecting to download the {date} build…')
+
+    def _show_progress(self, date: str, phase: str, done: int, total: int):
+        if not self.window.winfo_exists():
+            return
+        if self._bar_mode != 'determinate':
+            self.bar.stop()
+            self.bar.configure(mode='determinate')
+            self._bar_mode = 'determinate'
+        self.bar.configure(maximum=max(total, 1), value=min(done, total))
+        if phase == 'download':
+            self.detail.set(f'Downloading the {date} build, {done // (1024 * 1024)} of {max(total, 1) // (1024 * 1024)} MB.')
+        else:
+            self.detail.set(f'Installing KMQuake2, {done:,} of {total:,} files.')
+
+    def _use_engine(self, engine: Path, removed: list[str] | None = None, skipped: list[str] | None = None):
+        self._cancel = None
+        self.app.vars['exe'].set(str(engine))
+        self.app.vars['mod'].set('pocketbot')
+        if hasattr(self.app, 'pocketbot_tab'):
+            self.app.pocketbot_tab.mod_var.set('pocketbot')
+        self.app.save_settings()
+        note = f'KMQuake2 is ready: {engine.name}.'
+        if removed:
+            note += ' Removed ' + ' and '.join(removed) + '.'
+        if skipped:
+            shown = ', '.join(skipped[:4])
+            if len(skipped) > 4:
+                shown += f', and {len(skipped) - 4} more'
+            note += ' Could not replace ' + shown + '.'
+        self.app.status(note)
+        self._close()
+
+    def _cancelled(self):
+        self._cancel = None
+        if self.window.winfo_exists():
+            self._stop_bar()
+            self.detail.set('Download cancelled. Start again to resume it.')
+            self._refresh_install_button()
+
+    def _failed(self, exc: Exception):
+        self._cancel = None
+        if self.window.winfo_exists():
+            self._stop_bar()
+            self.detail.set('The install stopped.')
+            self._refresh_install_button()
+            messagebox.showerror('KMQuake2', str(exc), parent=self.window)
+
+    def _close(self):
+        if self._cancel is not None:
+            self._cancel.set()
+            self.detail.set('Cancelling…')
+            self._cancel = None
+        if self.window.winfo_exists():
+            self.window.destroy()
+
+
+class ContentPackDialog:
+    """Tastyspleen pack picker embedded on the Settings → Downloads page."""
+
+    def __init__(self, app, parent):
+        self.app = app
+        self.quake_root = Path()
+        self._cancel = None
+        self._bar_mode = ''
+        self.pack_buttons = {}
+        self.pack_status_labels = {}
+        host = ttk.Frame(parent)
+        host.pack(fill='both', expand=True, padx=8, pady=8)
+        self.window = host
+        tk.Label(
+            host, text='Tastyspleen downloads', bg=BG, fg=INK,
+            font=('Segoe UI Semibold', 14),
+        ).pack(anchor='w', padx=18, pady=(16, 6))
+        tk.Label(
+            host,
+            text=(
+                'These files come from tastyspleen.net/quake/downloads. '
+                'Each pack has its own download. A pack already installed here shows the date, '
+                'and downloading it again replaces files of the same name. Quit Quake II first.'
+            ),
+            bg=BG, fg=MUTED, justify='left', wraplength=720,
+        ).pack(anchor='w', padx=18, pady=(0, 10))
+        self.dest = tk.StringVar(value='quake')
+        ttk.Radiobutton(
+            host, text='Quake II folders', variable=self.dest, value='quake',
+        ).pack(anchor='w', padx=18, pady=(8, 0))
+        tk.Label(
+            host,
+            text='Writes baseq2 and the other mod folders included in each archive (xatrix, rogue, chaos, and the rest).',
+            bg=BG, fg=MUTED, justify='left', wraplength=720,
+        ).pack(anchor='w', padx=40, pady=(0, 4))
+        ttk.Radiobutton(
+            host, text='PocketBot folder only', variable=self.dest, value='pocketbot',
+        ).pack(anchor='w', padx=18, pady=(2, 0))
+        tk.Label(
+            host,
+            text='Installs the baseq2 portion into the pocketbot folder and skips the other mods, so the rest of the Quake II install stays as it is.',
+            bg=BG, fg=MUTED, justify='left', wraplength=720,
+        ).pack(anchor='w', padx=40, pady=(0, 12))
+        for pack in PACKS:
+            block = tk.Frame(host, bg=BG)
+            block.pack(fill='x', padx=18, pady=(0, 12))
+            row = tk.Frame(block, bg=BG)
+            row.pack(fill='x')
+            tk.Label(
+                row, text=pack.title, bg=BG, fg=INK, font=('Segoe UI Semibold', 11),
+            ).pack(side='left')
+            tk.Label(
+                row, text=format_bytes(pack.size), bg=BG, fg=MUTED,
+            ).pack(side='left', padx=(10, 0))
+            button = ttk.Button(row, text='Download', style='Accent.TButton',
+                                command=lambda p=pack: self._start(p))
+            button.pack(side='right')
+            self.pack_buttons[pack.key] = button
+            tk.Label(
+                block, text=pack.detail, bg=BG, fg=MUTED, justify='left', wraplength=680,
+            ).pack(anchor='w', pady=(2, 0))
+            status = tk.Label(block, text='Not downloaded yet.', bg=BG, fg=MUTED, anchor='w')
+            status.pack(anchor='w', pady=(2, 0))
+            self.pack_status_labels[pack.key] = status
+        self.dest.trace_add('write', lambda *_: self._refresh_install_notes())
+        exe_var = app.vars.get('exe')
+        if exe_var is not None:
+            exe_var.trace_add('write', lambda *_: self._refresh_install_notes())
+        self._refresh_install_notes()
+        self.bar = ttk.Progressbar(host, style='Teal.Horizontal.TProgressbar', mode='determinate')
+        self.bar.pack(fill='x', padx=18, pady=(8, 4))
+        self.detail = tk.StringVar(value='')
+        tk.Label(host, textvariable=self.detail, bg=BG, fg=INK, justify='left', wraplength=720).pack(
+            anchor='w', padx=18, pady=(0, 8))
+        self.cancel_btn = ttk.Button(host, text='Cancel', command=self._cancel_download, state='disabled')
+        self.cancel_btn.pack(anchor='w', padx=18, pady=(0, 8))
+        routes = tk.Frame(host, bg=BG)
+        routes.pack(fill='x', padx=18, pady=(4, 16))
+        ttk.Checkbutton(
+            routes, text='Fetch and share route files',
+            variable=app.vars['share_routes'],
+        ).pack(anchor='w')
+        where = tk.Frame(routes, bg=BG)
+        where.pack(anchor='w', pady=(6, 0))
+        tk.Label(where, text='Save downloaded routes to', bg=BG, fg=INK).pack(side='left')
+        ttk.Radiobutton(
+            where, text='PocketBot folder', variable=app.vars['route_save_folder'], value='pocketbot',
+        ).pack(side='left', padx=(10, 0))
+        ttk.Radiobutton(
+            where, text='Quake II folder', variable=app.vars['route_save_folder'], value='baseq2',
+        ).pack(side='left', padx=(10, 0))
+        tk.Label(
+            routes,
+            text=(
+                'Queued maps pick up a shared route before launch. A route you walk is uploaded '
+                'when it covers more than the one already shared. Downloads go to the folder '
+                'selected above. Uploads send the richer file from pocketbot/routes or baseq2/routes. '
+                'The PocketBot mod loads pocketbot/routes.'
+            ),
+            bg=BG, fg=MUTED, justify='left', wraplength=720,
+        ).pack(anchor='w', pady=(4, 8))
+        ttk.Button(
+            routes, text='Download all shared routes',
+            command=app.route_sync.download_all,
+        ).pack(anchor='w')
+
+    def _install_history(self) -> dict:
+        history = self.app.lib.state.get('content_installs')
+        if not isinstance(history, dict):
+            history = {}
+            self.app.lib.state['content_installs'] = history
+        return history
+
+    def _refresh_install_notes(self):
+        exe_var = self.app.vars.get('exe')
+        exe = Path(exe_var.get().strip()) if exe_var is not None else Path()
+        history = self.app.lib.state.get('content_installs')
+        if not isinstance(history, dict):
+            history = {}
+        dest = 'pocketbot' if self.dest.get() == 'pocketbot' else 'quake'
+        root = exe.parent if exe.is_file() else None
+        for pack in PACKS:
+            label = self.pack_status_labels.get(pack.key)
+            button = self.pack_buttons.get(pack.key)
+            if label is None or button is None:
+                continue
+            when = lookup_install(history, root, dest, pack.key) if root is not None else ''
+            if not when and root is not None:
+                when = observed_install(root, dest, pack)
+            if when:
+                label.configure(text=f'Downloaded {format_install_time(when)}.', fg=TEAL)
+                button.configure(text='Download again', style='TButton')
+            else:
+                label.configure(text='Not downloaded yet.', fg=MUTED)
+                button.configure(text='Download', style='Accent.TButton')
+
+    def _remember_install(self, pack) -> None:
+        when = datetime.now().astimezone().isoformat(timespec='seconds')
+        remember_install(self._install_history(), self.quake_root, self.dest.get(), pack.key, when)
+        try:
+            self.app.lib.save()
+        except OSError:
+            pass
+        self._refresh_install_notes()
+
+    def _set_busy(self, busy: bool):
+        state = 'disabled' if busy else 'normal'
+        self._set_choice_state(state)
+        for button in self.pack_buttons.values():
+            button.configure(state=state)
+        self.cancel_btn.configure(state='normal' if busy else 'disabled')
+
+    def _set_choice_state(self, state: str):
+        def walk(widget):
+            for child in widget.winfo_children():
+                if child.winfo_class() in ('TCheckbutton', 'TRadiobutton'):
+                    child.configure(state=state)
+                walk(child)
+        walk(self.window)
+
+    def _start(self, pack):
+        if self._cancel is not None:
+            return
+        selected = [pack]
+        exe = Path(self.app.vars['exe'].get().strip())
+        if not exe.is_file():
+            messagebox.showinfo(
+                'Tastyspleen downloads',
+                'Set the game executable under Settings → General first.',
+                parent=self.app,
+            )
+            return
+        self.quake_root = exe.parent
+        pocketbot_only = self.dest.get() == 'pocketbot'
+        if pocketbot_only and not (self.quake_root / 'pocketbot').is_dir():
+            messagebox.showerror(
+                'Tastyspleen downloads',
+                'The pocketbot folder must sit beside the Quake II executable.',
+                parent=self.app,
+            )
+            return
+        if not pocketbot_only and not (self.quake_root / 'baseq2').is_dir():
+            messagebox.showerror(
+                'Tastyspleen downloads',
+                'The baseq2 folder must sit beside the Quake II executable.',
+                parent=self.app,
+            )
+            return
+        remaining = []
+        installed_bytes = 0
+        for pack in selected:
+            partial = partial_path(self.quake_root, pack.filename)
+            already = partial.stat().st_size if partial.is_file() else 0
+            remaining.append(max(0, pack.size - min(already, pack.size)))
+            installed_bytes += pack.size
+        needed = installed_bytes + (max(remaining) if remaining else 0)
+        try:
+            free = shutil.disk_usage(self.quake_root).free
+        except OSError as exc:
+            messagebox.showerror('Tastyspleen downloads', str(exc), parent=self.app)
+            return
+        if free < needed:
+            messagebox.showerror(
+                'Tastyspleen downloads',
+                'The selected packs need about '
+                f'{needed / (1024 ** 3):.1f} GB free. {free / (1024 ** 3):.1f} GB is free.',
+                parent=self.app,
+            )
+            return
+        cancel = threading.Event()
+        self._cancel = cancel
+        self._set_busy(True)
+        self.detail.set('Starting the download…')
+        threading.Thread(
+            target=self._worker,
+            args=(selected, pocketbot_only, cancel),
+            daemon=True,
+            name='TastyspleenDownloads',
+        ).start()
+
+    def _worker(self, selected, pocketbot_only: bool, cancel: threading.Event):
+        last = 0.0
+        installed = []
+
+        def progress(title, phase, done, total, index, count):
+            nonlocal last
+            now = time.monotonic()
+            if done not in (0, total) and now - last < 0.25:
+                return
+            last = now
+            self.app.after(0, lambda: self._show_progress(title, phase, done, total, index, count))
+
+        try:
+            total_packs = len(selected)
+            for index, pack in enumerate(selected, start=1):
+                partial = partial_path(self.quake_root, pack.filename)
+                self.app.after(0, lambda title=pack.title, index=index: self._show_connecting(title, index, total_packs))
+                download_file(
+                    pack.url, partial, expected_size=pack.size, cancel=cancel,
+                    progress=lambda done, total, title=pack.title, index=index: progress(
+                        title, 'download', done, total, index, total_packs),
+                )
+                if pack.kind == 'pak':
+                    progress(pack.title, 'install', 1, 1, index, total_packs)
+                    install_pak(partial, self.quake_root, pocketbot_only=pocketbot_only)
+                    installed.append((pack, 1))
+                else:
+                    count = extract_zip(
+                        partial, self.quake_root, folder=pack.folder,
+                        pocketbot_only=pocketbot_only, cancel=cancel,
+                        progress=lambda done, total, title=pack.title, index=index: progress(
+                            title, 'install', done, total, index, total_packs),
+                    )
+                    partial.unlink(missing_ok=True)
+                    installed.append((pack, count))
+        except InstallCancelled:
+            self.app.after(0, self._cancelled)
+            return
+        except (OSError, ContentPackError) as exc:
+            self.app.after(0, lambda e=exc: self._failed(e))
+            return
+        self.app.after(0, lambda rows=installed: self._finished(rows))
+
+    def _show_connecting(self, title: str, index: int, count: int):
+        if not self.window.winfo_exists():
+            return
+        if self._bar_mode != 'indeterminate':
+            self.bar.configure(mode='indeterminate', maximum=100)
+            self.bar.start(12)
+            self._bar_mode = 'indeterminate'
+        prefix = title if count == 1 else f'{index} of {count}: {title}'
+        self.detail.set(f'{prefix}. Connecting…')
+
+    def _show_progress(self, title: str, phase: str, done: int, total: int, index: int, count: int):
+        if not self.window.winfo_exists():
+            return
+        if self._bar_mode != 'determinate':
+            self.bar.stop()
+            self.bar.configure(mode='determinate')
+            self._bar_mode = 'determinate'
+        self.bar.configure(maximum=max(total, 1), value=min(done, total))
+        which = title if count == 1 else f'{index} of {count}: {title}'
+        if phase == 'download':
+            self.detail.set(f'{which}. Downloading {done // (1024 * 1024)} of {max(total, 1) // (1024 * 1024)} MB.')
+        else:
+            self.detail.set(f'{which}. Installing {done:,} of {total:,} files.')
+
+    def _refresh_library(self, keys: set[str]):
+        exe = Path(self.app.vars['exe'].get().strip())
+        mod = self.app.vars['mod'].get().strip() or 'pocketbot'
+        if not exe.is_file():
+            return
+        if 'players' in keys:
+            self.app._refresh_installed_bots(exe.parent, mod)
+            if hasattr(self.app, 'pocketbot_tab'):
+                self.app.pocketbot_tab.scan_skins()
+        if 'maps' in keys and (exe.parent / mod).is_dir():
+            self.app.scan()
+
+    def _end_run(self):
+        self._cancel = None
+        if self.window.winfo_exists():
+            if self._bar_mode == 'indeterminate':
+                self.bar.stop()
+            self._bar_mode = ''
+            self._set_busy(False)
+
+    def _finished(self, rows):
+        if not self.window.winfo_exists():
+            return
+        self.bar.configure(mode='determinate', maximum=1, value=1)
+        names = ', '.join(pack.title for pack, _count in rows)
+        files = sum(count for _pack, count in rows)
+        self.detail.set(f'Installed {files:,} files from {names}.')
+        for pack, _count in rows:
+            self._remember_install(pack)
+        self._refresh_library({pack.key for pack, _count in rows})
+        where = 'the pocketbot folder' if self.dest.get() == 'pocketbot' else 'the Quake II folders'
+        self.app.status(f'Installed {names} into {where}.')
+        self._end_run()
+
+    def _cancelled(self):
+        if self.window.winfo_exists():
+            self.detail.set('Download cancelled. Start again to resume it.')
+            self.app.status('Tastyspleen download cancelled. Start again to resume it.')
+        self._end_run()
+
+    def _failed(self, exc: Exception):
+        if self.window.winfo_exists():
+            self.detail.set('The install stopped.')
+            self.app.status('Tastyspleen download stopped.')
+            messagebox.showerror('Tastyspleen downloads', str(exc), parent=self.app)
+        self._end_run()
+
+    def _cancel_download(self):
+        if self._cancel is not None:
+            self._cancel.set()
+            self.detail.set('Cancelling…')
+
+
 class Launcher(tk.Tk):
     def __init__(self):
         super().__init__()
+        self._splash_up = _splash_update('Starting PocketBot…')
+        if self._splash_up:
+            self.withdraw()
         self.title(f'PocketBot  ·  {APP_VERSION}')
         self.geometry('1420x850')
         self.minsize(1120, 680)
@@ -155,9 +778,13 @@ class Launcher(tk.Tk):
         self._match_skins: set[str] = set()
         self._match_refreshing = False
         self._match_skins_dirty = True
-        self._mode = 'eraser'
-        self._gear_open = {'eraser': False, 'pocketbot': False, 'challenge': False}
+        self._skins_scanned = False
+        self._startup_finished = False
+        self._startup_arming = False
+        self._startup_steps = 0
+        self._mode = 'pocketbot'
         self._mode_prompted = set()
+        self._download_dialog = None
         self.author_lookup_queue = queue.SimpleQueue()
         self.cvar_name_labels = []
         self._style()
@@ -167,7 +794,7 @@ class Launcher(tk.Tk):
         self.refresh_queue()
         self.refresh_history()
         self._sync_gear_summaries()
-        self.status('Choose a gameplay mode. Set the game executable under Setup (gear) if prompted.')
+        self.status('Choose a gameplay mode. Set the game executable under Settings if prompted.')
         self.after(500, self._poll_logs)
         self.protocol('WM_DELETE_WINDOW', self._on_close)
         # Paint the window before map/skin scans so a busy first open does not look hung.
@@ -194,10 +821,18 @@ class Launcher(tk.Tk):
         st.map('NavSelected.TButton', background=[('active', PANEL2)], foreground=[('active', TEAL)])
         st.configure('TEntry', fieldbackground=PANEL2, foreground=INK, insertcolor=INK, padding=6)
         st.configure('AuthorHint.TEntry', fieldbackground=PANEL2, foreground=MUTED, insertcolor=INK, padding=6)
+        install_search_styles(st)
         st.configure('TSpinbox', fieldbackground=PANEL2, foreground=INK, arrowsize=14)
         st.configure('TCombobox', fieldbackground=PANEL2, background=PANEL2, foreground=INK, arrowcolor=INK, selectforeground=INK, selectbackground=PANEL2, padding=5)
         st.map('TCombobox', fieldbackground=[('readonly', PANEL2)], foreground=[('readonly', INK)])
         st.configure('TCheckbutton', background=BG, foreground=INK)
+        st.configure('TRadiobutton', background=BG, foreground=INK)
+        st.map('TRadiobutton', background=[('active', BG)])
+        st.configure(
+            'Teal.Horizontal.TProgressbar',
+            troughcolor=PANEL2, background=TEAL, bordercolor=PANEL2,
+            lightcolor=TEAL, darkcolor=TEAL,
+        )
         st.configure('Panel.TCheckbutton', background=PANEL, foreground=INK)
         st.configure('Panel.TRadiobutton', background=PANEL, foreground=INK)
         # Match the individual weapon rows to zebra-striping while keeping native input states.
@@ -243,17 +878,20 @@ class Launcher(tk.Tk):
         # Shared settings vars (used by mode gear panels and launch).
         self.vars['exe'] = tk.StringVar()
         self.vars['mod'] = tk.StringVar()
+        self.vars['share_routes'] = tk.IntVar(value=1)
+        self.vars['route_save_folder'] = tk.StringVar(value='pocketbot')
         self.vars['balance_profile'] = tk.StringVar()
         self.vars['eraser_dll'] = tk.StringVar()
 
         brand = ttk.Frame(self)
+        self._brand = brand
         brand.pack(fill='x', padx=20, pady=(16, 8))
         tk.Label(brand, text='POCKETBOT', bg=BG, fg=TEAL,
                  font=('Segoe UI Semibold', 22)).pack(side='left')
-        tk.Label(brand, text='Powered by Eraser Ultra', bg=BG, fg=MUTED,
+        tk.Label(brand, text='Based on Eraser Ultra', bg=BG, fg=MUTED,
                  font=('Segoe UI', 11)).pack(side='left', padx=(12, 0), pady=(8, 0))
         self.summary_label = ttk.Label(brand, text='', style='Muted.TLabel')
-        self.summary_label.pack(side='right')
+        self.summary_label.pack(side='right', padx=(0, 12))
 
         body = ttk.Frame(self)
         body.pack(fill='both', expand=True, padx=16, pady=(0, 8))
@@ -264,9 +902,10 @@ class Launcher(tk.Tk):
         rail.grid(row=0, column=0, sticky='nsw', padx=(0, 12))
         self._nav_buttons = {}
         for index, (key, label) in enumerate((
-            ('eraser', 'Arena'),
             ('pocketbot', 'Campaign Coop'),
+            ('eraser', 'Arena'),
             ('challenge', 'Challenges'),
+            ('settings', 'Settings'),
         )):
             btn = ttk.Button(rail, text=label, style='Nav.TButton',
                              command=lambda k=key: self._select_mode(k))
@@ -276,15 +915,18 @@ class Launcher(tk.Tk):
         self.mode_host = ttk.Frame(body)
         self.mode_host.grid(row=0, column=1, sticky='nsew')
         self.mode_frames = {}
-        self.gear_panels = {}
         self.gear_summaries = {}
         self._mode_notebooks = {}
 
+        self.route_sync = RouteSync(self)
         self._build_eraser_mode()
         self._build_pocketbot_mode()
         self._build_challenge_mode()
+        self._build_settings_mode()
         self.vars['exe'].trace_add('write', lambda *_: self._sync_gear_summaries())
         self.vars['mod'].trace_add('write', lambda *_: self._sync_gear_summaries())
+        self.vars['exe'].trace_add('write', lambda *_: self._prefetch_queued_routes())
+        self.vars['share_routes'].trace_add('write', lambda *_: self._prefetch_queued_routes())
 
         self.status_var = tk.StringVar()
         tk.Label(self, textvariable=self.status_var, bg=BG, fg=MUTED, anchor='w',
@@ -292,7 +934,7 @@ class Launcher(tk.Tk):
 
         # Compatibility alias: older helpers referred to the flat top notebook.
         self.tabs = self.eraser_tabs
-        self._select_mode('eraser', prompt=False)
+        self._select_mode('pocketbot', prompt=False)
 
     def _build_eraser_mode(self):
         frame = ttk.Frame(self.mode_host)
@@ -305,46 +947,18 @@ class Launcher(tk.Tk):
         self.gear_summaries['eraser'].pack(side='left', padx=(12, 0))
         ttk.Button(toolbar, text='LAUNCH QUAKE II  ▶', style='Accent.TButton',
                    command=self.launch).pack(side='right')
-        ttk.Button(toolbar, text='⚙  Setup', command=lambda: self._toggle_gear('eraser')).pack(
-            side='right', padx=(0, 8))
-
-        gear = ttk.Frame(frame, style='Panel.TFrame')
-        self.gear_panels['eraser'] = gear
-        row = ttk.Frame(gear, style='Panel.TFrame')
-        row.pack(fill='x', padx=12, pady=10)
-        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
-        ttk.Entry(row, textvariable=self.vars['exe'], width=42).pack(side='left', padx=(8, 6), fill='x', expand=True)
-        ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(0, 14))
-        ttk.Label(row, text='VERSION', style='PanelMuted.TLabel').pack(side='left')
-        self.version_choice = ttk.Combobox(
-            row, width=32, state='readonly', values=list(VERSION_CHOICES))
-        self.version_choice.set(VERSION_POCKETBOT_MATCH)
-        self.version_choice.pack(side='left', padx=(8, 14))
-        self.version_choice.bind('<<ComboboxSelected>>', self._on_version_choice)
-        ttk.Label(row, text='MOD', style='PanelMuted.TLabel').pack(side='left')
-        self.mod_combo = ttk.Combobox(row, textvariable=self.vars['mod'], width=16)
-        self.mod_combo.pack(side='left', padx=(8, 6))
-        ttk.Button(row, text='Scan maps', command=self.scan).pack(side='left')
-        tk.Label(
-            gear,
-            text='PocketBot DLL — match mode uses the PocketBot mod folder (Setup under PocketBot) '
-                 'with pocketbots 0 for Ultra-style DM/CTF. Campaign rescue/tether stay off.',
-            bg=PANEL, fg=MUTED, wraplength=1100, justify='left',
-        ).pack(anchor='w', padx=12, pady=(0, 8))
 
         self.eraser_tabs = ttk.Notebook(frame)
         self.eraser_tabs.pack(fill='both', expand=True)
         self.map_tab = ttk.Frame(self.eraser_tabs)
         self.settings_tab = ttk.Frame(self.eraser_tabs)
         self.bot_tab = ttk.Frame(self.eraser_tabs)
-        self.game_tab = ttk.Frame(self.eraser_tabs)
         self.balance_tab = ttk.Frame(self.eraser_tabs)
-        self.history_tab = ttk.Frame(self.eraser_tabs)
         self.lithium_tab = ttk.Frame(self.eraser_tabs)
+        self.history_tab = ttk.Frame(self.eraser_tabs)
         self.eraser_tabs.add(self.map_tab, text='  MAP LIBRARY & QUEUE  ')
         self.eraser_tabs.add(self.settings_tab, text='  MATCH & SERVER  ')
         self.eraser_tabs.add(self.bot_tab, text='  BOTS  ')
-        self.eraser_tabs.add(self.game_tab, text='  GAME SETTINGS  ')
         self.eraser_tabs.add(self.balance_tab, text='  GAMEPLAY BALANCE  ')
         self.eraser_tabs.add(self.lithium_tab, text='  LITHIUM  ')
         self.eraser_tabs.add(self.history_tab, text='  SESSION HISTORY  ')
@@ -353,7 +967,6 @@ class Launcher(tk.Tk):
         self._map_layout()
         self._settings_layout()
         self._bots_layout()
-        self._game_settings_layout()
         self._balance_layout()
         build_lithium_page(self, self.lithium_tab)
         self._history_layout()
@@ -369,20 +982,6 @@ class Launcher(tk.Tk):
         self.gear_summaries['pocketbot'].pack(side='left', padx=(12, 0))
         ttk.Button(toolbar, text='LAUNCH POCKETBOT  ▶', style='Accent.TButton',
                    command=self._launch_pocketbot).pack(side='right')
-        ttk.Button(toolbar, text='⚙  Setup', command=lambda: self._toggle_gear('pocketbot')).pack(
-            side='right', padx=(0, 8))
-
-        gear = ttk.Frame(frame, style='Panel.TFrame')
-        self.gear_panels['pocketbot'] = gear
-        row = ttk.Frame(gear, style='Panel.TFrame')
-        row.pack(fill='x', padx=12, pady=10)
-        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
-        ttk.Entry(row, textvariable=self.vars['exe'], width=42).pack(side='left', padx=(8, 6), fill='x', expand=True)
-        ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(0, 14))
-        ttk.Label(row, text='POCKETBOT MOD', style='PanelMuted.TLabel').pack(side='left')
-        self.pocketbot_mod_combo = ttk.Combobox(row, width=22)
-        self.pocketbot_mod_combo.pack(side='left', padx=(8, 6))
-        ttk.Button(row, text='Refresh', command=self._refresh_pocketbot_mods).pack(side='left')
 
         pb_tabs = ttk.Notebook(frame)
         pb_tabs.pack(fill='both', expand=True)
@@ -391,10 +990,7 @@ class Launcher(tk.Tk):
         # PocketBotTab owns Campaign / Squad / Rescue / Enemy secondary pages.
         self.pocketbot_tab = PocketBotTab(self, pb_tabs, show_chrome=False)
         self.coop_tab = self.pocketbot_tab.campaign_page  # alias for older callers
-        self.pocketbot_mod_combo.configure(textvariable=self.pocketbot_tab.mod_var)
-        self.pocketbot_tab.refresh_mod_choices(reload_files=False)
-        self._sync_pocketbot_mod_combo()
-        self.pocketbot_mod_combo.bind('<<ComboboxSelected>>', lambda *_: self._on_pocketbot_mod_picked())
+        self.pocketbot_tab.mod_var.set('pocketbot')
         self.pocketbot_tab.mod_var.trace_add('write', lambda *_: self._sync_gear_summaries())
         coop_lithium = ttk.Frame(pb_tabs)
         pb_tabs.add(coop_lithium, text='  LITHIUM  ')
@@ -409,17 +1005,6 @@ class Launcher(tk.Tk):
                  font=('Segoe UI Semibold', 14)).pack(side='left')
         self.gear_summaries['challenge'] = ttk.Label(toolbar, text='', style='Muted.TLabel')
         self.gear_summaries['challenge'].pack(side='left', padx=(12, 0))
-        ttk.Button(toolbar, text='⚙  Setup', command=lambda: self._toggle_gear('challenge')).pack(side='right')
-
-        gear = ttk.Frame(frame, style='Panel.TFrame')
-        self.gear_panels['challenge'] = gear
-        row = ttk.Frame(gear, style='Panel.TFrame')
-        row.pack(fill='x', padx=12, pady=10)
-        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(side='left')
-        ttk.Entry(row, textvariable=self.vars['exe'], width=48).pack(side='left', padx=(8, 6), fill='x', expand=True)
-        ttk.Button(row, text='Browse…', command=self.browse_exe).pack(side='left')
-        tk.Label(gear, text='Challenges use Arena or Campaign Coop settings depending on tile kind.',
-                 bg=PANEL, fg=MUTED, wraplength=700, justify='left').pack(anchor='w', padx=12, pady=(0, 10))
 
         ch_tabs = ttk.Notebook(frame)
         ch_tabs.pack(fill='both', expand=True)
@@ -440,20 +1025,79 @@ class Launcher(tk.Tk):
                 frame.pack_forget()
         for key, btn in self._nav_buttons.items():
             btn.configure(style='NavSelected.TButton' if key == mode else 'Nav.TButton')
-        self._apply_gear_visibility(mode)
         self._sync_gear_summaries()
         if prompt:
             self.after_idle(lambda: self._ensure_mode_ready(mode))
         if mode == 'pocketbot' and hasattr(self, 'pocketbot_tab'):
             self.pocketbot_tab.ensure_ready()
             self.pocketbot_tab.reload_shared_presets()
-            self._sync_pocketbot_mod_combo()
+            self.pocketbot_tab.mod_var.set('pocketbot')
         if mode == 'eraser' and self._bots_tab_visible():
             self._reload_shared_preset()
 
-    def _toggle_gear(self, mode: str):
-        self._gear_open[mode] = not self._gear_open.get(mode, False)
-        self._apply_gear_visibility(mode)
+    def _build_settings_mode(self):
+        """Settings: General, Game Settings, and Downloads."""
+        frame = ttk.Frame(self.mode_host)
+        self.mode_frames['settings'] = frame
+        toolbar = ttk.Frame(frame)
+        toolbar.pack(fill='x', pady=(0, 6))
+        tk.Label(toolbar, text='SETTINGS', bg=BG, fg=INK,
+                 font=('Segoe UI Semibold', 14)).pack(side='left')
+        self.gear_summaries['settings'] = ttk.Label(toolbar, text='', style='Muted.TLabel')
+        self.gear_summaries['settings'].pack(side='left', padx=(12, 0))
+
+        body = ttk.Frame(frame)
+        body.pack(fill='both', expand=True)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
+        rail = ttk.Frame(body, style='Panel.TFrame')
+        rail.grid(row=0, column=0, sticky='nsw', padx=(0, 12))
+        self._settings_nav = {}
+        self._settings_pages = {}
+        for index, (key, label) in enumerate((
+            ('general', 'General'),
+            ('game', 'Game Settings'),
+            ('downloads', 'Downloads'),
+        )):
+            btn = ttk.Button(rail, text=label, style='Nav.TButton',
+                             command=lambda k=key: self._select_settings_page(k))
+            btn.pack(fill='x', padx=8, pady=(14, 3) if index == 0 else 3)
+            self._settings_nav[key] = btn
+            page = ttk.Frame(body)
+            self._settings_pages[key] = page
+        self._build_settings_general(self._settings_pages['general'])
+        self.game_tab = self._settings_pages['game']
+        self._game_settings_layout()
+        self._download_dialog = ContentPackDialog(self, self._settings_pages['downloads'])
+        self._select_settings_page('general')
+
+    def _build_settings_general(self, page: ttk.Frame):
+        outer = ttk.Frame(page)
+        outer.pack(fill='both', expand=True, padx=8, pady=8)
+        panel = self._panel(
+            outer, 'General',
+            'Campaign Coop, Arena, and Challenges share this game executable and the pocketbot folder beside it.')
+        panel.pack(fill='x')
+        row = ttk.Frame(panel, style='Panel.TFrame')
+        row.pack(fill='x', padx=14, pady=(0, 8))
+        ttk.Label(row, text='GAME EXE', style='PanelMuted.TLabel').pack(anchor='w')
+        entry_row = ttk.Frame(row, style='Panel.TFrame')
+        entry_row.pack(fill='x', pady=(6, 0))
+        ttk.Entry(entry_row, textvariable=self.vars['exe']).pack(side='left', fill='x', expand=True)
+        ttk.Button(entry_row, text='Browse…', command=self.browse_exe).pack(side='left', padx=(8, 0))
+        ttk.Button(panel, text='Check for updates', command=self._check_for_updates).pack(
+            anchor='w', padx=14, pady=(4, 16))
+
+    def _select_settings_page(self, key: str):
+        if key not in self._settings_pages:
+            return
+        for name, page in self._settings_pages.items():
+            if name == key:
+                page.grid(row=0, column=1, sticky='nsew')
+            else:
+                page.grid_forget()
+        for name, btn in self._settings_nav.items():
+            btn.configure(style='NavSelected.TButton' if name == key else 'Nav.TButton')
 
     def _mode_incomplete(self, mode: str) -> bool:
         if not self.vars.get('exe') or not self.vars['exe'].get().strip():
@@ -466,34 +1110,14 @@ class Launcher(tk.Tk):
             return not self.pocketbot_tab.mod_var.get().strip()
         return False
 
-    def _apply_gear_visibility(self, mode: str):
-        panel = self.gear_panels.get(mode)
-        notebook = getattr(self, '_mode_notebooks', {}).get(mode)
-        if not panel:
-            return
-        panel.pack_forget()
-        if self._gear_open.get(mode) and notebook is not None:
-            panel.pack(fill='x', pady=(0, 8), before=notebook)
-
     def _sync_gear_summaries(self):
         exe = Path(self.vars['exe'].get().strip()) if self.vars.get('exe') else Path()
         exe_name = exe.name if exe and str(exe) else 'no exe'
         mod = self.vars['mod'].get().strip() if self.vars.get('mod') else ''
         if 'eraser' in self.gear_summaries:
-            ver = 'PocketBot match'
-            dll = self.vars['eraser_dll'].get() if self.vars.get('eraser_dll') else ERASER_DLL_POCKETBOT_MATCH
-            if dll and dll != ERASER_DLL_POCKETBOT_MATCH:
-                from balance import PROFILE_048
-                profile = self.vars['balance_profile'].get() if self.vars.get('balance_profile') else ''
-                ver = '0.48' if profile == PROFILE_048 else '0.47b'
-            launch_mod = mod
-            try:
-                if self.vars.get('eraser_dll') and self.vars['eraser_dll'].get() == ERASER_DLL_POCKETBOT_MATCH:
-                    launch_mod = self._pocketbot_match_mod_name() or mod
-            except Exception:
-                pass
+            launch_mod = self._pocketbot_match_mod_name() or mod
             self.gear_summaries['eraser'].configure(
-                text=f'{exe_name}  ·  {launch_mod or "no mod"}  ·  {ver}')
+                text=f'{exe_name}  ·  {launch_mod or "no mod"}')
         if 'pocketbot' in self.gear_summaries:
             pb_mod = ''
             if hasattr(self, 'pocketbot_tab'):
@@ -502,20 +1126,17 @@ class Launcher(tk.Tk):
                 text=f'{exe_name}  ·  {pb_mod or "no PocketBot mod"}')
         if 'challenge' in self.gear_summaries:
             self.gear_summaries['challenge'].configure(text=exe_name)
+        if 'settings' in self.gear_summaries:
+            self.gear_summaries['settings'].configure(text=exe_name)
 
     def _ensure_mode_ready(self, mode: str):
+        if mode == 'settings' or not self._mode_incomplete(mode):
+            return
+        self._select_mode('settings', prompt=False)
+        self._select_settings_page('general')
         if mode in self._mode_prompted:
-            # Keep Setup open while incomplete; otherwise leave the user's toggle alone.
-            if self._mode_incomplete(mode):
-                self._gear_open[mode] = True
-                self._apply_gear_visibility(mode)
             return
         self._mode_prompted.add(mode)
-        if not self._mode_incomplete(mode):
-            self._gear_open[mode] = False
-            self._apply_gear_visibility(mode)
-            self._sync_gear_summaries()
-            return
         missing = []
         if not self.vars['exe'].get().strip():
             missing.append('game executable')
@@ -528,40 +1149,20 @@ class Launcher(tk.Tk):
         if mode == 'pocketbot':
             if hasattr(self, 'pocketbot_tab') and not self.pocketbot_tab.mod_var.get().strip():
                 missing.append('PocketBot mod folder')
-        self._gear_open[mode] = True
-        self._apply_gear_visibility(mode)
         if messagebox.askyesno(
-            'Setup required',
+            'Settings',
             'This mode needs a ' + ' and '.join(missing) + '.\n\nBrowse for the game executable now?',
         ):
             self.browse_exe()
-        # Collapse Setup once the required fields are filled.
         if not self._mode_incomplete(mode):
-            self._gear_open[mode] = False
-            self._apply_gear_visibility(mode)
+            self._select_mode(mode, prompt=False)
         self._sync_gear_summaries()
 
     def _launch_pocketbot(self):
         if hasattr(self, 'pocketbot_tab'):
             self.pocketbot_tab.ensure_ready()
-            self._sync_pocketbot_mod_combo()
+            self.pocketbot_tab.mod_var.set('pocketbot')
             self.pocketbot_tab.launch()
-
-    def _sync_pocketbot_mod_combo(self):
-        if hasattr(self, 'pocketbot_tab') and hasattr(self, 'pocketbot_mod_combo'):
-            self.pocketbot_mod_combo.configure(values=self.pocketbot_tab.mod_choices())
-
-    def _on_pocketbot_mod_picked(self, _event=None):
-        if hasattr(self, 'pocketbot_tab'):
-            self.pocketbot_tab.reload_loadouts()
-            self.pocketbot_tab.scan_skins()
-            self._sync_gear_summaries()
-
-    def _refresh_pocketbot_mods(self):
-        if hasattr(self, 'pocketbot_tab'):
-            self.pocketbot_tab.refresh_mod_choices()
-            self._sync_pocketbot_mod_combo()
-            self._sync_gear_summaries()
 
     def _panel(self, parent, title, subtitle):
         outer = ttk.Frame(parent, style='Panel.TFrame')
@@ -582,33 +1183,28 @@ class Launcher(tk.Tk):
         finder.pack(fill='x', padx=12, pady=(0, 9))
         self.search_var = tk.StringVar()
         self.search_var.trace_add('write', lambda *_: self.refresh_maps())
-        ttk.Entry(finder, textvariable=self.search_var).pack(side='left', fill='x', expand=True)
+        search_entry(finder, textvariable=self.search_var).pack(side='left', fill='x', expand=True)
         self.filter_var = tk.StringVar(value='All maps')
         filt = ttk.Combobox(finder, state='readonly', textvariable=self.filter_var, width=15,
                             values=['All maps','Compatible with game type','Unplayed','Favorites','Has route file','Routes elsewhere','No route file'])
         filt.pack(side='left', padx=(8,0))
         filt.bind('<<ComboboxSelected>>', lambda e: self.refresh_maps())
-        self.family_filter_var = tk.StringVar(value='All families')
         author_filters = ttk.Frame(left, style='Panel.TFrame')
         author_filters.pack(fill='x', padx=12, pady=(0,9))
-        self.family_filter = ttk.Combobox(author_filters, textvariable=self.family_filter_var,
-            state='readonly', values=['All families', *FAMILY_OPTIONS], width=25)
-        self.family_filter.pack(side='left',fill='x',expand=True)
-        self.author_filter_var = tk.StringVar(value='All authors')
+        self.author_filter_var = tk.StringVar(value=LIBRARY_ALL)
         self._author_choices: list[str] = []
         self._author_popup: tk.Toplevel | None = None
         self._author_search: ttk.Entry | None = None
         self._author_list: tk.Listbox | None = None
         self._author_anchor: tuple[int, int, int, int] | None = None
         self.author_filter = ttk.Combobox(author_filters, textvariable=self.author_filter_var,
-            state='readonly', values=('All authors',), width=23)
-        self.author_filter.pack(side='left', fill='x', expand=True, padx=(8, 0))
+            state='readonly', values=(LIBRARY_ALL,), width=36)
+        self.author_filter.pack(side='left', fill='x', expand=True)
         for sequence in ('<Button-1>', '<Down>', '<KP_Down>'):
             self.author_filter.bind(sequence, self._toggle_author_menu)
         self.author_filter.bind('<MouseWheel>', lambda _e: 'break')
         self.bind_all('<Button-1>', self._author_global_click, add='+')
         self.bind('<Configure>', self._author_window_moved, add='+')
-        self.family_filter.bind('<<ComboboxSelected>>', lambda e: self.refresh_maps())
         kind_filters = ttk.Frame(left, style='Panel.TFrame')
         kind_filters.pack(fill='x', padx=12, pady=(0, 9))
         self.type_filter_var = tk.StringVar(value='All types')
@@ -629,10 +1225,11 @@ class Launcher(tk.Tk):
         self.vars['route_extra_paths'] = tk.StringVar()
         ttk.Button(route_add,text='Route folders…',command=self._manage_route_folders).pack(side='left')
         ttk.Label(route_add,text='Includes mod folders and Yamagi user data',style='PanelMuted.TLabel').pack(side='left',padx=8)
+        ttk.Button(route_add, text='Scan maps', command=self.scan).pack(side='right')
         tree_frame = ttk.Frame(left, style='Panel.TFrame')
         tree_frame.pack(fill='both', expand=True, padx=12)
-        self.map_tree = ttk.Treeview(tree_frame, show='headings', selectmode='extended', columns=('map','family','type','players','route','played','star'), height=10)
-        for col, title, width, anchor in [('map','MAP',110,'w'),('family','FAMILY',140,'w'),('type','TYPE',78,'w'),('players','PLAYERS',78,'center'),('route','ROUTES',92,'w'),('played','PLAYS',43,'center'),('star','★',32,'center')]:
+        self.map_tree = ttk.Treeview(tree_frame, show='headings', selectmode='extended', columns=('map','type','players','route','played','star'), height=10)
+        for col, title, width, anchor in [('map','MAP',180,'w'),('type','TYPE',78,'w'),('players','PLAYERS',78,'center'),('route','ROUTES',92,'w'),('played','PLAYS',43,'center'),('star','★',32,'center')]:
             self.map_tree.heading(col, text=title, anchor='w')
             self.map_tree.column(col, width=width, minwidth=30, anchor=anchor, stretch=(col=='map'))
         self.map_tree.tag_configure('even', background=PANEL)
@@ -643,6 +1240,8 @@ class Launcher(tk.Tk):
         yscroll.pack(side='right', fill='y')
         self.map_tree.bind('<<TreeviewSelect>>', self._select_map)
         self.map_tree.bind('<Double-1>', lambda _e: self.add_selected())
+        self._library_cover = LoadingCover(tree_frame, 'Loading maps…')
+        self._library_cover.show()
         buttons = ttk.Frame(left, style='Panel.TFrame')
         buttons.pack(fill='x', padx=12, pady=12)
         ttk.Button(buttons, text='Add selected →', command=self.add_selected).pack(side='left')
@@ -707,12 +1306,6 @@ class Launcher(tk.Tk):
               values=['Auto', 'Deathmatch', 'CTF'], state='readonly')
         self.map_type_combo.pack(fill='x', padx=14)
         self.map_type_combo.bind('<<ComboboxSelected>>', lambda _e: self.save_detail())
-        tk.Label(right, text='MAP FAMILY (auto-detected; editable)', bg=PANEL, fg=MUTED).pack(anchor='w', padx=14, pady=(10,3))
-        self.map_family_var = tk.StringVar(value='Auto')
-        self.map_family_combo = ttk.Combobox(right, textvariable=self.map_family_var,
-              values=['Auto', *FAMILY_OPTIONS], state='normal')
-        self.map_family_combo.pack(fill='x', padx=14)
-        self.map_family_combo.bind('<<ComboboxSelected>>', lambda _e: self.save_detail())
         tk.Label(right, text='MAP AUTHOR (detected or manually credited)', bg=PANEL, fg=MUTED).pack(anchor='w',padx=14,pady=(8,3))
         self.author_var = tk.StringVar()
         self.author_entry = ttk.Entry(right,textvariable=self.author_var)
@@ -804,6 +1397,7 @@ class Launcher(tk.Tk):
         self._field(rules, 'CTF score limit (ctffraglimit)', 'ctffraglimit')
         self._field(rules, 'DM flags (integer bit mask)', 'dmflags')
         self._check(rules, 'Legacy teamplay (automatic mode only)', 'teamplay')
+        self._check(rules, 'Enable runes', 'use_runes')
         self.bot_density_entry = self._field(bots, 'Bot density', 'bot_density')
         tk.Label(bots, text='Multiplies each map\'s default bot count. 1 keeps that number. '
                  '1.5 means half again as many bots, and 0.5 means half as many.',
@@ -882,24 +1476,156 @@ class Launcher(tk.Tk):
         if self._match_skins_dirty:
             self._refresh_match_panel()
 
+    def _reveal_window(self) -> None:
+        """Hand off from the boot splash to the real window."""
+        self.deiconify()
+        self.lift()
+        self.update_idletasks()
+        _splash_close()
+        self._splash_up = False
+
     def _deferred_startup(self):
-        """Run after the first paint so open feels responsive."""
+        """Show the window with spinners, then read campaign files and the map library."""
         self._sync_gear_summaries()
-        if self.vars['exe'].get():
-            if hasattr(self, 'pocketbot_tab'):
-                self.pocketbot_tab.ensure_ready()
-                self._sync_pocketbot_mod_combo()
-            self.scan()
-        elif self._match_skins_dirty and self._bots_tab_visible():
-            self._refresh_match_panel()
+        self._reveal_window()
+        self._offer_kmquake2()
+        exe_ok = bool(self.vars['exe'].get().strip())
+        self._startup_arming = True
+        self._startup_steps = 0
+        if hasattr(self, 'pocketbot_tab'):
+            self.pocketbot_tab.mod_var.set('pocketbot')
+            if exe_ok:
+                self._startup_steps += 1
+                self.pocketbot_tab.ensure_ready(on_done=self._startup_step_done)
+            else:
+                self.pocketbot_tab.release_loading()
+        if exe_ok:
+            self._startup_steps += 1
+            self.scan(background=True, on_done=self._startup_step_done)
+        else:
+            self._hide_library_loading()
+            if hasattr(self, 'match_panel'):
+                self.match_panel.end_loading()
+        self._startup_arming = False
+        if self._startup_steps <= 0:
+            self._finish_startup()
+
+    def _startup_step_done(self) -> None:
+        self._startup_steps -= 1
+        if not self._startup_arming and self._startup_steps <= 0:
+            self._finish_startup()
+
+    def _show_library_loading(self) -> None:
+        cover = getattr(self, '_library_cover', None)
+        if cover is not None:
+            cover.show('Loading maps…')
+
+    def _hide_library_loading(self) -> None:
+        cover = getattr(self, '_library_cover', None)
+        if cover is not None:
+            cover.hide()
+
+    def _prefetch_queued_routes(self):
+        if not getattr(self, '_startup_finished', False) or not hasattr(self, 'route_sync'):
+            return
+        self.route_sync.request(self.lib.state.get('queue') or [])
+
+    def _finish_startup(self) -> None:
+        if self._startup_finished:
+            return
+        self._startup_finished = True
+        if hasattr(self, 'route_sync'):
+            self.route_sync.request(self.lib.state.get('queue') or [])
         # Auto-open setup if the active mode is incomplete.
         self._ensure_mode_ready(self._mode)
+        self._offer_update()
+
+    def _check_for_updates(self):
+        """Settings → General: always report whether GitHub has a newer release."""
+        self.status('Checking GitHub for a newer PocketBot…')
+        self._offer_update(manual=True)
+
+    def _offer_update(self, manual: bool = False):
+        """Ask about a newer GitHub release. Source launches stay on the files in this tree."""
+        if getattr(self, '_update_busy', False):
+            return
+        if not manual and not getattr(sys, 'frozen', False):
+            return
+        self._update_busy = True
+        if not manual and getattr(sys, 'frozen', False):
+            problem = recent_update_problem(Path(sys.executable).resolve().parent)
+            if problem:
+                messagebox.showwarning('PocketBot update', problem, parent=self)
+        skipped = str(self.lib.state.get('update_skipped') or '')
+
+        def work():
+            offer = None
+            failed = False
+            try:
+                offer = fetch_latest()
+            except (OSError, ValueError):
+                failed = True
+            self.after(0, lambda offer=offer, failed=failed: self._show_update(
+                offer, skipped, manual=manual, failed=failed))
+
+        threading.Thread(target=work, daemon=True, name='UpdateCheck').start()
+
+    def _show_update(self, offer, skipped: str, *, manual: bool = False, failed: bool = False):
+        self._update_busy = False
+        if not self.winfo_exists():
+            return
+        if failed or offer is None:
+            if manual:
+                messagebox.showwarning(
+                    'Check for updates',
+                    'GitHub could not be reached. The current launcher stays as it is.',
+                    parent=self,
+                )
+            return
+        if not should_offer(APP_VERSION, offer.version, None if manual else skipped):
+            if manual:
+                messagebox.showinfo(
+                    'Check for updates',
+                    f'PocketBot {APP_VERSION} is the latest release.',
+                    parent=self,
+                )
+            return
+        if not getattr(sys, 'frozen', False):
+            if manual:
+                messagebox.showinfo(
+                    'Check for updates',
+                    f'PocketBot {offer.version} is on GitHub. This window is running from the source tree, so it will not replace itself.',
+                    parent=self,
+                )
+            return
+        UpdateDialog(self, offer)
+
+    def _offer_kmquake2(self):
+        """Ask for a download when the game folder has no KMQuake2 engine."""
+        raw = self.vars['exe'].get().strip()
+        current = Path(raw) if raw else None
+        if current is not None and current.is_file() and current.name.casefold() in ('kmquake2.exe', 'kmquake2_x64.exe'):
+            return
+        folder = current.parent if current is not None and current.parent.is_dir() else None
+        found = find_kmquake2(folder) if folder is not None else None
+        if found is not None:
+            self.vars['exe'].set(str(found))
+            self.vars['mod'].set('pocketbot')
+            if hasattr(self, 'pocketbot_tab'):
+                self.pocketbot_tab.mod_var.set('pocketbot')
+            self.save_settings()
+            self.status(f'KMQuake2 is installed. Using {found.name}.')
+            self._sync_gear_summaries()
+            return
+        dialog = KMQuake2Dialog(self, folder)
+        self.wait_window(dialog.window)
 
     def _refresh_installed_bots(self, root, mod):
         try:
             self.installed_skins = list_installed_skins(root, mod)
         except OSError:
             self.installed_skins = []
+        self._skins_scanned = True
         self._match_skins_dirty = True
         if self._bots_tab_visible():
             self._refresh_match_panel()
@@ -936,6 +1662,8 @@ class Launcher(tk.Tk):
         finally:
             self._match_refreshing = False
         self._match_skins_dirty = False
+        if self._skins_scanned and hasattr(self, 'match_panel'):
+            self.match_panel.end_loading()
 
     def _update_match_summary(self):
         if not hasattr(self, 'match_panel'):
@@ -1040,6 +1768,10 @@ class Launcher(tk.Tk):
         self._persist_match()
         self._update_match_summary()
 
+    def _on_match_roster_changed(self):
+        self._persist_match(refresh=True)
+        self._write_squad_preset()
+
     def _on_match_toggle(self, idx: int):
         if 0 <= idx < len(self.match_bots):
             self.match_bots[idx].enabled = not self.match_bots[idx].enabled
@@ -1060,13 +1792,40 @@ class Launcher(tk.Tk):
         bot = self.match_bots[idxs[0]]
         self.match_panel.set_icon(None, text=bot.skin.replace('/', '\n'))
 
-    def _match_scan_skins(self):
+    def _match_scan_skins(self, on_done=None):
         exe = Path(self.vars['exe'].get().strip())
-        mod = self.vars['mod'].get().strip()
+        mod = self.vars['mod'].get().strip() or 'pocketbot'
         if not exe.is_file():
-            messagebox.showinfo('Scan skins', 'Set the game executable under Setup first.')
+            messagebox.showinfo('Scan skins', 'Set the game executable under Settings → General first.')
+            if on_done:
+                on_done()
             return
-        self._refresh_installed_bots(exe.parent, mod)
+        self.match_panel.begin_loading('Loading skins…')
+        root = exe.parent
+
+        def work():
+            error = None
+            skins: list[str] = []
+            try:
+                skins = list_installed_skins(root, mod)
+            except OSError as exc:
+                error = str(exc)
+            self.after(0, lambda s=skins, e=error: self._apply_match_skins(s, e, on_done))
+
+        threading.Thread(target=work, name='pocketbot-match-skins', daemon=True).start()
+
+    def _apply_match_skins(self, skins: list[str], error: str | None, on_done=None):
+        self.installed_skins = skins
+        self._skins_scanned = True
+        self._match_skins_dirty = True
+        self._refresh_match_panel()
+        if hasattr(self, 'match_panel'):
+            self.match_panel._installed_skins = list(self.installed_skins)
+        if on_done:
+            on_done()
+        if error:
+            messagebox.showerror('Scan skins', error)
+            return
         self.status(f'{len(self.installed_skins)} skins found.')
 
     def _bots_for_skins(self, skins: list[str]) -> list[Bot]:
@@ -1211,11 +1970,13 @@ class Launcher(tk.Tk):
             on_select_bot=self._on_match_select_bot,
             on_select_all_bots=lambda: self._match_set_enabled(True),
             on_unselect_all_bots=lambda: self._match_set_enabled(False),
+            on_roster_changed=self._on_match_roster_changed,
             hint=('Same *_bots.cfg files as PocketBot squad companions. '
                   'Checked bots are who play, and the checks are stored in that file. '
                   'Select all on the models and skins, then Save as, to keep that pool. '
                   'Number of bots is under Match & Server.'),
         )
+        self.match_panel.begin_loading('Loading skins…')
         self.match_panel.pack(fill='both', expand=True, padx=8, pady=(0, 8))
 
     def _game_settings_layout(self):
@@ -1236,7 +1997,7 @@ class Launcher(tk.Tk):
         player = self._panel(row, 'Player preferences', 'Optional overrides for this launch')
         for col, panel in enumerate([view,mouse,player]):
             panel.grid(row=0,column=col,sticky='nsew',padx=(0,14) if col < 2 else 0)
-        self._field(view, 'Field of view (60–140; blank = unchanged)', 'game_fov')
+        self._field(view, 'Field of view (60–140)', 'game_fov')
         self._field(view, 'FPS cap (30–1000; blank = unchanged)', 'game_fps')
         self._field(view, 'FPS command / engine', 'game_fps_target',
                     ['Auto (by profile)', 'Original Quake II (cl_maxfps)',
@@ -1249,7 +2010,8 @@ class Launcher(tk.Tk):
         self._field(mouse, 'Mouse sensitivity (blank = unchanged)', 'game_sensitivity')
         self._field(mouse, 'Always run', 'game_always_run', ['Keep game setting','On','Off'])
         tk.Label(mouse, text='Enabled automatically at launch: freelook 1, lookspring 0, +mlook.\n'
-                 'These are generated commands, not extra checkboxes.',
+                 'WASD moves: W forward, A left, S back, D right.\n'
+                 'These are written on each launch.',
                  bg=PANEL, fg=TEAL, justify='left', wraplength=345).pack(
                      anchor='w', padx=15, pady=(12,20))
         self._field(player, 'Player name (blank = unchanged)', 'game_player_name')
@@ -1262,7 +2024,7 @@ class Launcher(tk.Tk):
         ttk.Button(actions, text='Preview client config', command=self._preview_game_cfg).pack(side='left')
         ttk.Button(actions, text='Save game settings', command=self.save_settings).pack(side='right')
         tk.Label(outer, text='Client settings are written to the launcher-owned eu_launcher.cfg and run before the first map. '
-                 'Other game configs and key bindings remain untouched.',
+                 'WASD and field of view are set on each launch. Other key bindings stay as they are.',
                  bg=BG, fg=MUTED, justify='left', wraplength=1000).pack(anchor='w')
 
     def _preview_game_cfg(self):
@@ -1323,7 +2085,7 @@ class Launcher(tk.Tk):
         self.balance_notice = tk.Label(controls,
             text='Presets: My balanced starters = your shotgun + machinegun balance; Repair roster = restore both guns and all map pickups only; '
                  'Reset balance to 0.48 reference = restores known loadout/damage references, but keeps your timers. '
-                 'Game version is selected at the top. Shotgun rate and HP decay are experimental.',
+                 'Shotgun rate and HP decay are experimental.',
             bg=PANEL, fg=YELLOW, font=('Segoe UI', 9), anchor='w', justify='left', wraplength=1190)
         self.balance_notice.pack(fill='x', padx=15, pady=(12, 0))
 
@@ -1720,60 +2482,24 @@ class Launcher(tk.Tk):
         self.save_settings()
         self.status('Restored shotgun + machinegun starters and enabled all map weapon pickups. Other balance values preserved.')
 
-    def _on_version_choice(self, _event=None):
-        from balance import PROFILE_048
-        idx = self.version_choice.current()
-        if idx == 0:
-            self.vars['balance_profile'].set(PROFILE_048)
-            self.vars['eraser_dll'].set(ERASER_DLL_POCKETBOT_MATCH)
-        elif idx == 1:
-            self.vars['balance_profile'].set(PROFILE_048)
-            self.vars['eraser_dll'].set(ERASER_DLL_ULTRA)
-        else:
-            self.vars['balance_profile'].set(PROFILE_CLASSIC)
-            self.vars['eraser_dll'].set(ERASER_DLL_ULTRA)
-        self._refresh_cvar_labels()
-        self._update_onegun_state()
-        self._sync_gear_summaries()
-        self.save_settings()
-
     def _sync_version_ui(self):
+        """Arena always launches the PocketBot DLL in match mode."""
         from balance import PROFILE_048
-        dll = self.vars['eraser_dll'].get() if self.vars.get('eraser_dll') else ERASER_DLL_POCKETBOT_MATCH
-        if not str(dll).strip():
-            dll = ERASER_DLL_POCKETBOT_MATCH
-        if dll == ERASER_DLL_POCKETBOT_MATCH:
-            self.version_choice.current(0)
-            self.version_choice.set(VERSION_POCKETBOT_MATCH)
-            # Match mode always uses the 0.48 balance profile.
-            if self.vars['balance_profile'].get() != PROFILE_048:
-                self.vars['balance_profile'].set(PROFILE_048)
-        elif self.vars['balance_profile'].get() == PROFILE_048:
-            self.version_choice.current(1)
-            self.version_choice.set(VERSION_048)
-        else:
-            self.version_choice.current(2)
-            self.version_choice.set(VERSION_CLASSIC)
+        if self.vars['eraser_dll'].get() != ERASER_DLL_POCKETBOT_MATCH:
+            self.vars['eraser_dll'].set(ERASER_DLL_POCKETBOT_MATCH)
+        if self.vars['balance_profile'].get() != PROFILE_048:
+            self.vars['balance_profile'].set(PROFILE_048)
 
     def _pocketbot_match_mod_name(self) -> str:
-        """PocketBot mod folder for Setup VERSION 'PocketBot DLL — match mode'."""
-        if hasattr(self, 'pocketbot_tab'):
-            name = self.pocketbot_tab.mod_var.get().strip()
-            if name:
-                return name
+        """Arena and Campaign Coop both launch the pocketbot folder."""
         exe = self.vars['exe'].get().strip() if self.vars.get('exe') else ''
-        if not exe:
-            return ''
-        from pocketbot_launch import detect_pocketbot_mods
-        mods = detect_pocketbot_mods(Path(exe).parent)
-        return mods[0] if mods else ''
+        if exe and (Path(exe).parent / 'pocketbot').is_dir():
+            return 'pocketbot'
+        return ''
 
     def _resolve_eraser_launch_mod(self, settings: dict | None = None) -> str:
-        """Mod folder for Eraser Ultra Launch / Challenge DM (may be PocketBot)."""
-        settings = settings if settings is not None else self.get_settings()
-        if str(settings.get('eraser_dll', ERASER_DLL_POCKETBOT_MATCH)) == ERASER_DLL_POCKETBOT_MATCH:
-            return self._pocketbot_match_mod_name()
-        return str(settings.get('mod', '')).strip()
+        """Every mode loads the pocketbot folder beside the engine."""
+        return 'pocketbot'
 
     def _on_profile_changed(self, _event=None):
         self._sync_version_ui()
@@ -1903,25 +2629,18 @@ class Launcher(tk.Tk):
                  fg=MUTED, bg=PANEL).pack(anchor='w', padx=15, pady=(0,15))
 
     def status(self, text):
-        self.status_var.set(text)
+        self._plain_status = text
+        hold = getattr(self, '_route_hold', '')
+        self.status_var.set(hold or text)
 
     def browse_exe(self):
         chosen = filedialog.askopenfilename(title='Choose your Quake II engine', filetypes=[('Quake II executable','*.exe'),('All files','*.*')])
         if chosen:
             self.vars['exe'].set(chosen)
-            root = Path(chosen).parent
-            guesses = [p.name for p in root.iterdir() if p.is_dir() and ('eraser' in p.name.lower() or 'ultra' in p.name.lower())]
-            self.mod_combo['values'] = guesses + [p.name for p in root.iterdir() if p.is_dir() and p.name not in guesses]
-            if guesses:
-                self.vars['mod'].set(guesses[0])
+            self.vars['mod'].set('pocketbot')
             if hasattr(self, 'pocketbot_tab'):
+                self.pocketbot_tab.mod_var.set('pocketbot')
                 self.pocketbot_tab.refresh_mod_choices()
-                self._sync_pocketbot_mod_combo()
-            # If Setup was open for a first-time prompt, collapse once filled.
-            mode = getattr(self, '_mode', 'eraser')
-            if mode in self._mode_prompted and not self._mode_incomplete(mode):
-                self._gear_open[mode] = False
-                self._apply_gear_visibility(mode)
             self._sync_gear_summaries()
             self.scan()
 
@@ -1952,6 +2671,11 @@ class Launcher(tk.Tk):
                 else:
                     using_map = str(legacy).strip().lower() in ('1', 'true', 'yes')
                     var.set(0 if using_map else 1)
+            elif key == 'game_fov':
+                saved = str(user.get(key, '')).strip()
+                var.set(saved or DEFAULTS['game_fov'])
+            elif key == 'mod':
+                var.set('pocketbot')
             elif key == 'hostname':
                 saved = str(user.get(key, DEFAULTS['hostname']))
                 if saved == 'Eraser Ultra Server':
@@ -2065,34 +2789,73 @@ class Launcher(tk.Tk):
         if not rec.route_files: area.insert('end', 'No matching routes found. Click + Route folder to include other collections.\n')
         area.configure(state='disabled')
 
-    def scan(self):
+    def scan(self, *, background: bool = False, on_done=None):
         self.save_detail(silent=True)
         exe = Path(self.vars['exe'].get().strip())
         if not exe.is_file():
             self.status('Choose a valid Quake II executable. No game files have been modified.')
+            self._hide_library_loading()
+            if on_done:
+                on_done()
             return
         root = exe.parent
-        mod = self.vars['mod'].get().strip()
-        if not mod or not (root/mod).is_dir() or Path(mod).name != mod:
-            messagebox.showwarning('Missing mod folder', 'Set the name of your installed mod subfolder, located beside the Quake II executable.')
+        mod = 'pocketbot'
+        self.vars['mod'].set(mod)
+        if not (root / mod).is_dir():
+            self._hide_library_loading()
+            messagebox.showwarning('Missing mod folder', 'The pocketbot folder must sit beside the Quake II executable.')
+            if on_done:
+                on_done()
             return
         try:
             extra = [Path(s.strip()) for s in self.vars['route_extra_paths'].get().split(';') if s.strip()]
-            self.records = self.lib.scan(root, mod, extra_dirs=extra)
-        except OSError as e:
-            messagebox.showerror('Scan failed', str(e)); return
+        except (AttributeError, tk.TclError):
+            extra = []
+        self._show_library_loading()
+        if not background:
+            try:
+                self.update_idletasks()
+            except tk.TclError:
+                pass
+
+        def finish(records, error):
+            try:
+                if error is not None:
+                    messagebox.showerror('Scan failed', str(error))
+                else:
+                    self._apply_scanned_records(records, root, mod)
+            finally:
+                self._hide_library_loading()
+                if on_done:
+                    on_done()
+
+        if background:
+            def work():
+                try:
+                    records = self.lib.scan(root, mod, extra_dirs=extra)
+                except OSError as exc:
+                    self.after(0, lambda exc=exc: finish(None, exc))
+                    return
+                self.after(0, lambda records=records: finish(records, None))
+            threading.Thread(target=work, name='pocketbot-scan', daemon=True).start()
+            return
+        try:
+            records = self.lib.scan(root, mod, extra_dirs=extra)
+        except OSError as exc:
+            finish(None, exc)
+            return
+        finish(records, None)
+
+    def _apply_scanned_records(self, records, root, mod):
+        self.records = records
         self.save_settings()
         self.refresh_maps()
         self.refresh_queue()
-        families = sorted({map_family(r.name, self.lib.record(r.name).family_override) for r in self.records})
-        self.family_filter['values'] = ['All families', *families]
         self._refresh_authors()
         self._refresh_installed_bots(root, mod)
         if hasattr(self, 'pocketbot_tab'):
+            self.pocketbot_tab.mod_var.set('pocketbot')
             self.pocketbot_tab.refresh_mod_choices(reload_files=False)
-            self._sync_pocketbot_mod_combo()
-        if self.family_filter_var.get() not in self.family_filter['values']:
-            self.family_filter_var.set('All families')
         self._refresh_player_filter()
         active = sum(bool(r.route_active_files) for r in self.records)
         any_routes = sum(bool(r.route_files) for r in self.records)
@@ -2104,10 +2867,14 @@ class Launcher(tk.Tk):
         authors = sorted({map_author(self.lib.record(r.name)) for r in self.records
                           if map_author(self.lib.record(r.name)) != 'Unknown'}, key=str.casefold)
         self._author_choices = authors
-        current = author_row_name(self.author_filter_var.get().strip()) or 'All authors'
-        if current.casefold() != 'all authors' and not any(current.casefold() == name.casefold() for name in authors):
-            current = 'All authors'
-        shown = current if current == 'All authors' else author_row_label(current, self._author_is_favorite(current))
+        current = author_row_name(self.author_filter_var.get().strip()) or LIBRARY_ALL
+        if current.casefold() == 'all authors':
+            current = LIBRARY_ALL
+        known = {LIBRARY_ALL.casefold(), *(label.casefold() for label in LIBRARY_CATEGORIES)}
+        known.update(name.casefold() for name in authors)
+        if current.casefold() not in known:
+            current = LIBRARY_ALL
+        shown = library_row_label(current, self._author_is_favorite(current))
         self.author_filter_var.set(shown)
         self.author_filter.configure(values=(shown,))
         if self._author_popup is not None and self._author_popup.winfo_exists():
@@ -2129,9 +2896,9 @@ class Launcher(tk.Tk):
         self._author_popup = popup
         inner = tk.Frame(popup, bg=PANEL)
         inner.pack(fill='both', expand=True, padx=1, pady=1)
-        search = ttk.Entry(inner, style='AuthorHint.TEntry')
+        search = search_entry(inner, style='SearchHint.TEntry')
         search.pack(fill='x', padx=6, pady=(6, 4))
-        search.insert(0, 'Search authors')
+        search.insert(0, 'Search categories or authors')
         self._author_search = search
         self._author_search_hint = True
         holder = tk.Frame(inner, bg=PANEL)
@@ -2179,16 +2946,16 @@ class Launcher(tk.Tk):
         search = self._author_search
         if rows is None or search is None:
             return
-        items = author_menu_entries(self._author_choices, self._author_query(), self._favorite_authors())
+        items = library_menu_entries(self._author_choices, self._author_query(), self._favorite_authors())
         rows.delete(0, 'end')
         if not items:
-            rows.insert('end', 'No matching authors')
+            rows.insert('end', 'No matching categories or authors')
             rows.itemconfigure('end', fg=MUTED)
             return
         for item in items:
-            rows.insert('end', author_row_label(item, self._author_is_favorite(item)))
+            rows.insert('end', library_row_label(item, self._author_is_favorite(item)))
             rows.itemconfigure('end', fg=YELLOW if self._author_is_favorite(item) else INK)
-        current = author_row_name(self.author_filter_var.get().strip()) or 'All authors'
+        current = author_row_name(self.author_filter_var.get().strip()) or LIBRARY_ALL
         index = next((i for i, name in enumerate(items) if name.casefold() == current.casefold()), 0)
         rows.selection_clear(0, 'end')
         rows.selection_set(index)
@@ -2207,7 +2974,7 @@ class Launcher(tk.Tk):
         if len(event.char) != 1 or not event.char.isprintable():
             return
         search.delete(0, 'end')
-        search.configure(style='TEntry')
+        search.configure(style='Search.TEntry')
         self._author_search_hint = False
 
     def _author_search_changed(self, event):
@@ -2219,13 +2986,13 @@ class Launcher(tk.Tk):
         search = self._author_search
         if search is not None and not self._author_search_hint and not search.get():
             self._author_search_hint = True
-            search.insert(0, 'Search authors')
-            search.configure(style='AuthorHint.TEntry')
+            search.insert(0, 'Search categories or authors')
+            search.configure(style='SearchHint.TEntry')
         self._fill_author_menu()
 
     def _author_move(self, delta: int):
         rows = self._author_list
-        if rows is None or rows.size() == 0 or rows.get(0) == 'No matching authors':
+        if rows is None or rows.size() == 0 or rows.get(0) == 'No matching categories or authors':
             return 'break'
         current = rows.curselection()
         index = 0 if not current else max(0, min(rows.size() - 1, current[0] + delta))
@@ -2264,9 +3031,9 @@ class Launcher(tk.Tk):
             return 'break'
         current = rows.curselection()
         value = author_row_name(rows.get(current[0] if current else 0))
-        if value == 'No matching authors':
+        if value == 'No matching categories or authors':
             return 'break'
-        shown = author_row_label(value, self._author_is_favorite(value))
+        shown = library_row_label(value, self._author_is_favorite(value))
         self.author_filter.configure(values=(shown,))
         self.author_filter_var.set(shown)
         self._close_author_menu()
@@ -2290,7 +3057,7 @@ class Launcher(tk.Tk):
         if not box or event.y < box[1] or event.y > box[1] + box[3]:
             return 'break'
         name = author_row_name(rows.get(index))
-        if name in ('', 'All authors', 'No matching authors'):
+        if name in ('', LIBRARY_ALL, 'All authors', *LIBRARY_CATEGORIES, 'No matching categories or authors'):
             return 'break'
         needle = name.casefold()
         kept = [saved for saved in self._favorite_authors() if saved.casefold() != needle]
@@ -2300,7 +3067,7 @@ class Launcher(tk.Tk):
         self.lib.save()
         selected = author_row_name(self.author_filter_var.get().strip())
         if selected.casefold() == needle:
-            shown = author_row_label(selected, self._author_is_favorite(selected))
+            shown = library_row_label(selected, self._author_is_favorite(selected))
             self.author_filter_var.set(shown)
             self.author_filter.configure(values=(shown,))
         self._fill_author_menu()
@@ -2376,8 +3143,13 @@ class Launcher(tk.Tk):
             r = self.lib.record(existing.name)
             if query and not any(query in s.lower() for s in (r.name, r.notes, map_author(r))): continue
             selected_author = author_row_name(self.author_filter_var.get().strip())
-            if selected_author and selected_author.casefold() != 'all authors' and map_author(r).casefold() != selected_author.casefold():
-                continue
+            if selected_author and selected_author.casefold() not in ('all authors', LIBRARY_ALL.casefold()):
+                category = next((label for label in LIBRARY_CATEGORIES if label.casefold() == selected_author.casefold()), '')
+                if category:
+                    if map_library_category(r.name) != category:
+                        continue
+                elif map_author(r).casefold() != selected_author.casefold():
+                    continue
             if filt == 'Compatible with game type' and not compatible_map_type(r, self.vars['game_type'].get()): continue
             if filt == 'Unplayed' and r.played_count: continue
             if filt == 'Favorites' and not r.favorite: continue
@@ -2385,9 +3157,6 @@ class Launcher(tk.Tk):
             if filt == 'Routes elsewhere' and (not r.route_files or r.route_active_files): continue
             if filt == 'No route file' and r.route_files: continue
             if r.obsolete and not r.keep_version and not self.show_obsolete_var.get():
-                continue
-            selected_family = self.family_filter_var.get()
-            if selected_family != 'All families' and map_family(r.name, r.family_override) != selected_family:
                 continue
             selected_type = self.type_filter_var.get()
             if selected_type not in ('', 'All types') and effective_map_type(r) != selected_type:
@@ -2421,7 +3190,7 @@ class Launcher(tk.Tk):
             route = ('In active mod' if r.route_active_files else
                      'Elsewhere' if r.route_files else 'Missing')
             players = f'{r.default_players} duel' if is_duel_count(r.default_players) else (str(r.default_players) if r.default_players else '')
-            self.map_tree.insert('', 'end', iid=r.name, values=(r.name,map_family(r.name,r.family_override),effective_map_type(r),players,route,r.played_count,'★' if r.favorite else ''), tags=('even' if index % 2 == 0 else 'odd',))
+            self.map_tree.insert('', 'end', iid=r.name, values=(r.name,effective_map_type(r),players,route,r.played_count,'★' if r.favorite else ''), tags=('even' if index % 2 == 0 else 'odd',))
         if self.detail_source != 'queue' and chosen and self.map_tree.exists(chosen):
             self._ignore_select = True
             try:
@@ -2454,16 +3223,26 @@ class Launcher(tk.Tk):
         selected = list(self.map_tree.selection())
         if not selected: return
         q = self.lib.state['queue']
+        added = []
         for name in selected:
-            if name not in q: q.append(name)
+            if name not in q:
+                q.append(name)
+                added.append(name)
         self._save_queue()
+        if added and hasattr(self, 'route_sync'):
+            self.route_sync.request(added)
         self.status(f'Added {len(selected)} map(s) to the queue.')
 
     def add_all_filtered(self):
         q = self.lib.state['queue']
+        added = []
         for rec in self._filtered():
-            if rec.name not in q: q.append(rec.name)
+            if rec.name not in q:
+                q.append(rec.name)
+                added.append(rec.name)
         self._save_queue()
+        if added and hasattr(self, 'route_sync'):
+            self.route_sync.request(added)
 
     def move_queue(self, direction):
         sel = self.queue_list.curselection()
@@ -2581,7 +3360,6 @@ class Launcher(tk.Tk):
         self.favorite_button.configure(text='★  Favorited' if r.favorite else '☆  Favorite')
         self.route_score.configure(text=describe_route_coverage(r.route_files, r.route_active_files))
         self.map_type_var.set(r.mode_override)
-        self.map_family_var.set(r.family_override)
         self.author_var.set(map_author(r) if map_author(r) != 'Unknown' else '')
         self.author_source_label.configure(text=('Found in: '+r.author_source[:135]) if r.author_source else 'No explicit map credit found; you may enter one.')
         self.rating_var.set(level_rating_label(r.rating))
@@ -2678,16 +3456,12 @@ class Launcher(tk.Tk):
             r.notes = self.notes.get('1.0', tk.END).strip()
             selected_mode = self.map_type_var.get()
             r.mode_override = selected_mode if selected_mode in ('Auto','Deathmatch','CTF') else 'Auto'
-            custom_family = self.map_family_var.get().strip()
-            r.family_override = custom_family[:70] if custom_family and custom_family != 'Auto' else 'Auto'
             manual_author = self.author_var.get().strip()[:100]
             r.author_override = manual_author if manual_author and manual_author != r.author else 'Auto'
             r.rating = level_rating_value(self.rating_var.get())
             self.lib.update(r)
             self.lib.save()
             if not silent:
-                found_families = sorted({map_family(rec.name, self.lib.record(rec.name).family_override) for rec in self.records})
-                self.family_filter['values'] = ['All families', *found_families]
                 self._refresh_authors()
                 self.status(f'Updated {r.name}.')
                 self.refresh_maps()
@@ -2728,6 +3502,11 @@ class Launcher(tk.Tk):
                 settings = self.get_settings()
                 self.save_settings()
         exe = Path(settings['exe'].strip())
+        if exe.name.casefold() == 'kmquake2_x64.exe' and not (exe.parent / 'pocketbot' / 'kmq2gamex64.dll').is_file():
+            win32 = exe.parent / 'kmquake2.exe'
+            if win32.is_file():
+                self.status('kmquake2_x64.exe needs kmq2gamex64.dll in pocketbot. Launching kmquake2.exe.')
+                exe = win32
         match_mode = str(settings.get('eraser_dll', ERASER_DLL_POCKETBOT_MATCH)) == ERASER_DLL_POCKETBOT_MATCH
         mod_name = self._resolve_eraser_launch_mod(settings)
         q = self.lib.state['queue']
@@ -2745,7 +3524,7 @@ class Launcher(tk.Tk):
             if not mod_name:
                 messagebox.showerror(
                     'Missing PocketBot mod',
-                    'Set the PocketBot mod folder under PocketBot → Setup before using match mode.',
+                    'The pocketbot folder must sit beside the game executable chosen in Settings → General.',
                 )
                 return
         mod_dir = exe.parent / mod_name
@@ -2823,6 +3602,8 @@ class Launcher(tk.Tk):
             first_map = args[-1]  # selected opening map, possibly randomized
             self.log_interpreter = LogInterpreter(known, first_map)
             self.seen_maps = set()
+            if hasattr(self, 'route_sync'):
+                self.route_sync.prepare(q, mod_dir / 'routes')
             self.process = subprocess.Popen(args, cwd=exe.parent)
             record = {'started': now_iso(), 'mode': settings['mode'], 'queue_size': len(q), 'first_map': first_map, 'pid': self.process.pid}
             self.lib.state['sessions'].append(record)
@@ -2914,6 +3695,8 @@ class Launcher(tk.Tk):
         opening another dialog from that loop closes the launcher on Windows,
         so the scan waits until the results window has returned.
         """
+        if hasattr(self, 'route_sync'):
+            self.route_sync.share_session()
         if self.challenge_campaign.awaiting_result:
             self.after(100, lambda code=exit_code: self._finish_challenge(code))
             return

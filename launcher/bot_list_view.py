@@ -9,6 +9,35 @@ from bot_roster import Bot
 
 PANEL = '#192337'
 PANEL2 = '#202e45'
+INK = '#eaf1fb'
+BORDER = '#324156'
+
+# Full names for the short column titles. The narrow stat columns clip.
+HEADING_TIPS = {
+    'name': 'Name shown in the game. Quake II displays the first 15 characters.',
+    'model': 'Player model folder.',
+    'skin': 'Skin on that model.',
+    'accuracy': 'Accuracy, from 1 to 5.',
+    'aggression': 'Aggression, from 1 to 5.',
+    'combat': 'Combat skill, from 1 to 5.',
+    'weapon': (
+        'Favorite weapon.\n'
+        '0 BFG\n'
+        '1 Rocket launcher\n'
+        '2 Shotgun\n'
+        '3 Super shotgun\n'
+        '4 Machinegun\n'
+        '5 Chaingun\n'
+        '6 Grenade launcher\n'
+        '7 Rocket launcher\n'
+        '8 Railgun\n'
+        '9 Hyperblaster'
+    ),
+    'quad': 'Quad freak. 1 seeks Quad Damage. 0 does not.',
+    'camper': 'Camper. 1 holds a corner with the favorite weapon. 0 does not.',
+    'ping': 'Displayed ping. A dash means this row has no ping.',
+    'installed': 'Installed means this model and skin are in the game folder.',
+}
 
 # Unicode checkboxes — Treeview cannot host real ttk.Checkbutton widgets at scale.
 CHECK_ON = '☑'
@@ -25,7 +54,7 @@ FULL_HEADINGS = [
     ('skin', 'SKIN', 110),
     ('accuracy', 'AIM', 48),
     ('aggression', 'AGGR.', 52),
-    ('combat', 'COMBAT', 58),
+    ('combat', 'COMBAT', 84),
     ('weapon', 'WEAPON ID', 78),
     ('quad', 'QUAD', 48),
     ('camper', 'CAMP', 48),
@@ -67,7 +96,11 @@ class BotListView:
         listing = ttk.Frame(self.frame)
         listing.pack(fill='both', expand=True)
 
-        self.tree = ttk.Treeview(listing, show='headings', selectmode=selectmode, height=height)
+        install_roster_style(listing)
+        self.tree = ttk.Treeview(
+            listing, style='Roster.Treeview', show='headings',
+            selectmode=selectmode, height=height)
+        self._tip = _HeadingTip(self.tree)
         self.tree.tag_configure('even', background=PANEL)
         self.tree.tag_configure('odd', background=PANEL2)
         self._apply_columns()
@@ -185,6 +218,101 @@ class BotListView:
         if self.on_select:
             self.on_select()
 
-    def _on_activate(self, _event=None):
+    def _on_activate(self, event=None):
+        if event is not None:
+            if self.tree.identify_region(event.x, event.y) != 'cell':
+                return
+            if self.tree.identify_column(event.x) == '#1':
+                return
         if self.on_activate:
             self.on_activate()
+
+
+def install_roster_style(widget) -> None:
+    """Heading padding matches the row text. The shared Treeview style does not."""
+    style = ttk.Style(widget)
+    style.configure(
+        'Roster.Treeview',
+        background=PANEL, foreground=INK, fieldbackground=PANEL,
+        borderwidth=0, rowheight=29,
+    )
+    style.configure(
+        'Roster.Treeview.Heading',
+        background=PANEL2, foreground=INK, relief='flat',
+        padding=(4, 5),
+    )
+    style.map(
+        'Roster.Treeview',
+        background=[('selected', '#1f665f')],
+        foreground=[('selected', '#ffffff')],
+    )
+
+
+class _HeadingTip:
+    """Hover text for a roster column heading."""
+
+    def __init__(self, tree: ttk.Treeview):
+        self.tree = tree
+        self._win: tk.Toplevel | None = None
+        self._label: tk.Label | None = None
+        self._after: str | None = None
+        self._key = ''
+        tree.bind('<Motion>', self._motion, add='+')
+        tree.bind('<Leave>', self._hide, add='+')
+        tree.bind('<Destroy>', self._hide, add='+')
+
+    def _motion(self, event):
+        if self.tree.identify_region(event.x, event.y) != 'heading':
+            self._hide()
+            return
+        col = self.tree.identify_column(event.x)
+        columns = self.tree['columns']
+        try:
+            index = int(str(col).lstrip('#')) - 1
+            key = columns[index]
+        except (ValueError, IndexError):
+            self._hide()
+            return
+        text = HEADING_TIPS.get(key, '')
+        if not text:
+            self._hide()
+            return
+        if key != self._key:
+            self._hide()
+            self._key = key
+            x = self.tree.winfo_rootx() + event.x + 14
+            y = self.tree.winfo_rooty() + event.y + 18
+            self._after = self.tree.after(350, lambda: self._show(text, x, y))
+
+    def _show(self, text: str, x: int, y: int):
+        self._after = None
+        if not self.tree.winfo_exists():
+            return
+        if self._win is None or not self._win.winfo_exists():
+            self._win = tk.Toplevel(self.tree)
+            self._win.wm_overrideredirect(True)
+            try:
+                self._win.attributes('-topmost', True)
+            except tk.TclError:
+                pass
+            self._label = tk.Label(
+                self._win, text=text, bg=PANEL2, fg=INK, justify='left',
+                font=('Segoe UI', 9), padx=8, pady=5, wraplength=280,
+                highlightthickness=1, highlightbackground=BORDER,
+            )
+            self._label.pack()
+        else:
+            self._label.configure(text=text)
+        self._win.geometry(f'+{x}+{y}')
+        self._win.deiconify()
+
+    def _hide(self, _event=None):
+        self._key = ''
+        if self._after is not None:
+            try:
+                self.tree.after_cancel(self._after)
+            except tk.TclError:
+                pass
+            self._after = None
+        if self._win is not None and self._win.winfo_exists():
+            self._win.withdraw()

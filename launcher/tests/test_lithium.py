@@ -44,7 +44,7 @@ class LithiumConfigTests(unittest.TestCase):
 
     def test_campaign_config_includes_lithium_when_asked(self):
         plain = pocketbot_config({'pb_rescue_mode': 'soldier'}, 1)
-        self.assertNotIn('set use_hook', plain)
+        self.assertIn('set use_hook "0"', plain)
         cfg = pocketbot_config({'pb_rescue_mode': 'soldier'}, 1, lithium={'hook_mode': HOOK_LASER})
         self.assertIn('set pocketbots 1', cfg)
         self.assertIn('set use_hook "1"', cfg)

@@ -48,6 +48,28 @@ weapon shotgun
 """
 
 
+CAMPAIGN_ORDER = [
+    'base1', 'base2', 'base3', 'train', 'bunk1', 'ware1', 'ware2',
+    'jail1', 'jail2', 'jail3', 'jail4', 'jail5',
+    'mine1', 'mine2', 'mine3', 'mine4',
+    'fact1', 'fact2', 'fact3',
+    'power1', 'power2', 'hangar1', 'hangar2', 'waste1', 'waste2', 'waste3',
+    'city1', 'city2', 'city3', 'boss1', 'boss2',
+]
+
+WEAPON_INTRODUCED = {
+    'shotgun': 'base1',
+    'machinegun': 'base3',
+    'sshotgun': 'jail1',
+    'chaingun': 'mine1',
+    'gl': 'fact1',
+    'rl': 'power1',
+    'hyperblaster': 'waste1',
+    'railgun': 'city1',
+    'bfg': 'boss1',
+}
+
+
 class LoadoutsTests(unittest.TestCase):
     def test_parse_units_and_chapter_starts(self):
         doc = parse_loadouts(SAMPLE)
@@ -136,6 +158,28 @@ enemy_ammo shells 25
         )
         self.assertEqual(match_kit_slot(LoadoutItem('', 'Super_Shotgun', 1)).token, 'sshotgun')
 
+    def test_stock_kits_are_shotgun_first_and_additive(self):
+        path = Path(__file__).resolve().parents[2] / 'quake2' / 'kmq2_mods' / 'PocketBot' / 'loadouts.cfg'
+        doc = parse_loadouts(path.read_text(encoding='utf-8'))
+        self.assertEqual(doc.all_maps(), CAMPAIGN_ORDER)
+        for section in doc.sections.values():
+            names = [item.name for item in section.items if item.kind == 'weapon']
+            self.assertNotIn('blaster', names)
+        for weapon, first in WEAPON_INTRODUCED.items():
+            start = CAMPAIGN_ORDER.index(first)
+            for name in CAMPAIGN_ORDER:
+                weapons = [item.name for item in doc.section(name).items if item.kind == 'weapon']
+                if CAMPAIGN_ORDER.index(name) >= start:
+                    self.assertIn(weapon, weapons, name)
+                else:
+                    self.assertNotIn(weapon, weapons, name)
+        base1 = doc.section('base1')
+        shells = next(item.count for item in base1.items if item.name == 'shells')
+        self.assertGreaterEqual(shells, 50)
+        self.assertEqual(doc.section('base1').items[0].name, 'shotgun')
+        self.assertIn('machinegun', [item.name for item in doc.section('base3').items])
+        self.assertNotIn('machinegun', [item.name for item in doc.section('base2').items])
+
     def test_ammo_zero_means_unlimited(self):
         items = [LoadoutItem('ammo', 'shells', 0), LoadoutItem('weapon', 'shotgun', 1)]
         enabled, amounts, extras = kit_from_items(items)
@@ -161,13 +205,28 @@ class PocketBotLaunchTests(unittest.TestCase):
         self.assertIn('set bot_num 4', cfg)
         self.assertIn('set pb_leash_level 3', cfg)
         self.assertIn('set pb_tether_breach_time 7', cfg)
-        self.assertIn('set pb_rescue 1', cfg)
         self.assertIn('set pb_rescue_lives 0', cfg)
         self.assertIn('set pb_rescue_health 25', cfg)
         self.assertIn('set pb_rescue_inject_min', cfg)
         self.assertIn('set pb_rescue_skins "male/grunt"', cfg)
         self.assertIn('set pb_human_items 1', cfg)
+        self.assertIn('set pb_loadout 1', cfg)
+        off = pocketbot_config({'apply_loadouts': 0, 'pb_rescue_mode': 'soldier'}, bot_num=1)
+        self.assertIn('set pb_loadout 0', off)
         self.assertIn('set pb_rescue_names "', cfg)
+        self.assertIn('set use_runes "0"', cfg)
+        self.assertIn('set use_hook "0"', cfg)
+        self.assertIn('set sk_hook_offhand "0"', cfg)
+        self.assertIn('bind p "pb_pokeball"', cfg)
+        self.assertIn('bind o "pb_deploy"', cfg)
+        self.assertIn('bind k "pb_deploy_rescue"', cfg)
+        self.assertIn('bind l "pb_rescues"', cfg)
+        self.assertIn('bind n "pb_deploy_companion"', cfg)
+        self.assertIn('bind m "pb_companions"', cfg)
+        self.assertIn('bind + "pb_leash_up"', cfg)
+        self.assertIn('bind - "pb_leash_down"', cfg)
+        self.assertIn('bind KP_PLUS "sizeup"', cfg)
+        self.assertIn('bind KP_MINUS "sizedown"', cfg)
 
     def test_fun_rescue_skins(self):
         cfg = pocketbot_config({
@@ -335,9 +394,6 @@ class PocketBotLaunchTests(unittest.TestCase):
         self.assertIn('set pb_rescue_inject_min 16', cfg)
         cfg0 = pocketbot_config({'pb_rescue_inject_min': 0, 'pb_rescue_mode': 'soldier'}, 1)
         self.assertIn('set pb_rescue_inject_min 0', cfg0)
-        off = pocketbot_config({'pb_rescue': 0, 'pb_rescue_mode': 'soldier'}, 1)
-        self.assertIn('set pb_rescue 0', off)
-        self.assertNotIn('set pb_rescue 1', off)
 
     def test_bsp_rescue_detection(self):
         import struct
