@@ -322,6 +322,12 @@ The timelimit or fraglimit has been exceeded
 */
 static char	pb_dm_end_reason[32] = "fraglimit";
 
+void PB_NoteDMEnd (const char *reason)
+{
+	if (reason && reason[0])
+		Com_strcpy (pb_dm_end_reason, sizeof(pb_dm_end_reason), reason);
+}
+
 void EndDMLevel (void)
 {
 	edict_t		*ent;
@@ -1666,6 +1672,7 @@ no_spawnbots:
 
 	// build the playerstate_t structures for all players
 	ClientEndServerFrames ();
+	FreezeTagFrame ();
 
 	if (dedicated->value)
 		OptimizeRouteCache();

@@ -548,6 +548,30 @@ int ClosestNodeToEnt (edict_t *self, int check_fullbox, int check_all_nodes)
 	return best_node;
 }
 
+/* A frozen teammate can be walked to when the straight line stays off the lava.
+   Anything else keeps the old route rule. */
+static qboolean FreezeTagDirectWalkClear (edict_t *self, edict_t *target)
+{
+	vec3_t	start, end, mins, maxs;
+	trace_t	tr;
+
+	if (!FreezeTagEnabled () || !FreezeTagFrozen (target) || !FreezeTagSameTeam (self, target))
+		return true;
+
+	VectorSet (mins, -16, -16, -8);
+	VectorSet (maxs, 16, 16, 32);
+	VectorCopy (self->s.origin, start);
+	VectorCopy (target->s.origin, end);
+	start[2] += 24;
+	end[2] += 24;
+	tr = gi.trace (start, mins, maxs, end, self, MASK_SOLID | CONTENTS_LAVA | CONTENTS_SLIME);
+	if (tr.contents & (CONTENTS_LAVA | CONTENTS_SLIME))
+		return false;
+	if (tr.fraction < 1.0f && tr.ent != target)
+		return false;
+	return true;
+}
+
 float PathToEnt (edict_t *self, edict_t *target, int check_fullbox, int check_all_nodes)
 {
 	qboolean	self_has_routes;
@@ -565,9 +589,12 @@ float PathToEnt (edict_t *self, edict_t *target, int check_fullbox, int check_al
 		target_has_routes = true;
 
 	else if (entdist(self, target) < 400.0
+		&& FreezeTagDirectWalkClear (self, target)
 		&& (check_fullbox && visible_fullbox(self, target) || !check_fullbox && visible_box(self, target))
 		&& CanReach(self, target)
-		&& (!bot_calc_nodes->value || !target->client || target->bot_client || entdist(self, target) < 64.0))
+		&& (!bot_calc_nodes->value || !target->client || target->bot_client
+			|| entdist(self, target) < 64.0
+			|| (FreezeTagFrozen (target) && FreezeTagSameTeam (self, target))))
 	{
 		PathToEnt_TargetNode = target;
 		PathToEnt_Node = target;

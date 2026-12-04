@@ -400,7 +400,7 @@ edict_t *spawn_bot_with_botdata (bot_info_t *botdata)
 	/* PocketBot: spawn_bot never goes through PutClientInServer, so the ring
 	   spread there is skipped. SP maps often have a single start pad (the human
 	   is already on it) - spread off it so bot and player never overlap. */
-	if (PocketBotsEnabled ())
+	if (PocketBotsEnabled () || FreezeTagEnabled ())
 		PocketBotFixSpawnOrigin (bot, spawn_origin);
 
 	VectorCopy(spawn_origin, bot->s.origin);
@@ -560,6 +560,7 @@ edict_t *spawn_bot_with_botdata (bot_info_t *botdata)
 	bot->viewheight = 22;
 
 	bot->inuse = true;
+	FreezeTagAssign (bot);
 
 	/* PocketBot safety net: if no clear ring spot existed, still get off the human. */
 	PocketBotSpawnClearOfPlayers (bot);

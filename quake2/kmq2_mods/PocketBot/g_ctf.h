@@ -117,6 +117,7 @@ void CTFCheckHurtCarrier(edict_t *targ, edict_t *attacker);
 void CTFWeapon_Grapple (edict_t *ent);
 void CTFPlayerResetGrapple(edict_t *ent);
 void CTFGrapplePull(edict_t *self);
+void CTFGrappleDrawCable(edict_t *self);
 void CTFResetGrapple(edict_t *self);
 
 //TECH

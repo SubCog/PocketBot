@@ -706,6 +706,11 @@ Called by ClientBeginServerFrame and ClientThink
 */
 void Think_Weapon (edict_t *ent)
 {
+	/* Freeze tag keeps the gun. Health stays at 0 while they stand there,
+	   and holstering it every frame left them unarmed after a thaw. */
+	if (FreezeTagFrozen (ent))
+		return;
+
 	// if just died, put the weapon away
 	if (ent->health < 1)
 	{

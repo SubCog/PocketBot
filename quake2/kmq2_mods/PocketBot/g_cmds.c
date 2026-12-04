@@ -48,6 +48,9 @@ qboolean OnSameTeam (edict_t *ent1, edict_t *ent2)
 	char	ent1Team [512];
 	char	ent2Team [512];
 
+	if (FreezeTagSameTeam (ent1, ent2))
+		return true;
+
 	/* PocketBot: humans + squad/rescue are allies; hostile bots ally with each other. */
 	if (PocketBotsEnabled() && ent1->client && ent2->client)
 	{

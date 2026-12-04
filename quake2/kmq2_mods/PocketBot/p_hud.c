@@ -385,6 +385,12 @@ void DeathmatchScoreboardMessage (edict_t *ent, edict_t *killer)
 	edict_t		*cl_ent;
 	char	*tag;
 
+	if (FreezeTagEnabled ())
+	{
+		FreezeTagScoreboardMessage (ent, killer);
+		return;
+	}
+
 // AJ added 3tctf suport
 /*	if (ctf->value && ttctf->value) 
 	{

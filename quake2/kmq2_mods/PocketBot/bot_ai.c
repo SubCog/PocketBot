@@ -159,6 +159,7 @@ void bot_roam (edict_t *self, int no_paths)
 		while (player_index < num_players)
 		{
 			if ( !(search->flags & FL_NOTARGET) && (search != self) && (self->enemy != search) && (search->health > 0)
+				&& !(FreezeTagEnabled () && FreezeTagFrozen (search))
 				//ScarFace- bots with IR goggles can see players even when they're in the dark
 				&& (search->bot_client || (search->light_level > 5) || (self->client->ir_framenum > level.framenum))
 				&& search->solid && !SameTeam(self, search)
@@ -812,7 +813,32 @@ dist = 0;
 	}
 */
 	/*else*/ if (self->enemy && self->enemy->client && SameTeam(self, self->enemy))
+	{
+		if (!(FreezeTagEnabled () && FreezeTagFrozen (self->enemy)))
+			self->enemy = NULL;
+	}
+
+	/* A frozen opponent is a statue. Drop them before the dead-enemy taunt,
+	   which otherwise keeps the gun on them. */
+	if (FreezeTagEnabled () && self->enemy && FreezeTagFrozen (self->enemy)
+		&& !FreezeTagSameTeam (self, self->enemy))
 		self->enemy = NULL;
+
+	if (FreezeTagEnabled () && self->health > 0)
+	{
+		edict_t	*mate = FreezeTagThawTarget (self);
+		if (mate)
+		{
+			float	enemy_dist = 99999;
+
+			if (self->enemy && self->enemy->health > 0 && !FreezeTagFrozen (self->enemy)
+				&& !FreezeTagSameTeam (self, self->enemy))
+				enemy_dist = entdist (self, self->enemy);
+			/* Rescue wins unless an enemy is already in grabbing range. */
+			if (enemy_dist > 256)
+				self->enemy = mate;
+		}
+	}
 
 	// this stuff checks our current movetarget, to see if we should still be going for it
 	if (self->movetarget && (self->movetarget->item))
@@ -850,7 +876,8 @@ dist = 0;
 	}
 
 	// check for dead enemy
-	if (self->enemy && (self->enemy->health <= 0) && (self->groundentity) && (self->enemy->client))
+	if (self->enemy && (self->enemy->health <= 0) && (self->groundentity) && (self->enemy->client)
+		&& !(FreezeTagEnabled () && FreezeTagFrozen (self->enemy) && FreezeTagSameTeam (self, self->enemy)))
 	{	// enemy is dead, taunt if no enemies around
 
 		self->goalentity = NULL;
@@ -995,7 +1022,11 @@ dist = 0;
 
 		bot_SuicideIfStuck(self);
 
-		if (self->enemy)
+		if (FreezeTagEnabled () && self->enemy && FreezeTagFrozen (self->enemy)
+			&& !FreezeTagSameTeam (self, self->enemy))
+			self->enemy = NULL;
+
+		if (self->enemy && !(FreezeTagEnabled () && FreezeTagFrozen (self->enemy)))
 		{
 			bot_Attack(self);
 		}
@@ -1485,6 +1516,15 @@ botDebugPrint("MoveToGoal: random jump\n");
 
 	goal = NULL;
 
+	/* A frozen teammate outranks items and distant fights. */
+	if (FreezeTagEnabled () && self->enemy && FreezeTagFrozen (self->enemy)
+		&& FreezeTagSameTeam (self, self->enemy))
+	{
+		goal = self->enemy;
+		self->last_seek_enemy = level.time;
+		goto got_goal;
+	}
+
 	// always head for flag carrier
 	if (self->enemy && !CarryingFlag(self) && CarryingFlag(self->enemy))
 	{
@@ -1892,6 +1932,7 @@ gotvel:
 			}
 		}
 		else if ((self->goalentity == self->enemy) &&
+				 !(FreezeTagEnabled () && FreezeTagFrozen (self->enemy) && FreezeTagSameTeam (self, self->enemy)) &&
 				 ((goal_dist = entdist(self->enemy, self)) < BOT_IDEAL_DIST_FROM_ENEMY))
 		{	// in range
 			if (goal_dist < (BOT_IDEAL_DIST_FROM_ENEMY / 2))

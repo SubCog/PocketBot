@@ -92,7 +92,8 @@ void bot_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, 
 	self->takedamage = DAMAGE_YES;
 	self->movetype = MOVETYPE_TOSS;
 
-	self->s.modelindex2 = 0;	// remove linked weapon model
+	if (!FreezeTagEnabled ())
+		self->s.modelindex2 = 0;	// remove linked weapon model
 // ZOID
 	self->s.modelindex3 = 0;	// remove linked ctf flag
 // ZOID
@@ -103,7 +104,8 @@ void bot_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, 
 	self->s.sound = 0;
 	self->client->weapon_sound = 0;
 
-	self->maxs[2] = -8;
+	if (!FreezeTagEnabled ())
+		self->maxs[2] = -8;
 
 //	self->solid = SOLID_NOT;
 	self->svflags |= SVF_DEADMONSTER;
@@ -120,7 +122,8 @@ void bot_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, 
 		if (RouteFragsCount ())
 			CTFFragBonuses(self, inflictor, attacker);
 // ZOID
-		TossClientWeapon (self);
+		if (!FreezeTagEnabled ())
+			TossClientWeapon (self);
 // ZOID
 		CTFPlayerResetGrapple(self);
 		CTFDeadDropFlag(self);
@@ -148,7 +151,13 @@ void bot_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, 
 	self->s.effects = 0;
 
 	// clear inventory
-	memset(self->client->pers.inventory, 0, sizeof(self->client->pers.inventory));
+	if (!FreezeTagEnabled ())
+		memset(self->client->pers.inventory, 0, sizeof(self->client->pers.inventory));
+
+	/* Clamp to the gib line used to still gib: that check is <=, so health
+	   landed on the line, ThrowClientHead ran, and the body was lifted. */
+	if (FreezeTagEnabled () && self->health < 0)
+		self->health = 0;
 
 /*
 	ClientObituary(self, inflictor, attacker);
@@ -182,7 +191,7 @@ void bot_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, 
 */
 
 // check for gib
-	if (self->health <= player_gib_health->value)
+	if (!FreezeTagEnabled () && self->health <= player_gib_health->value)
 	{
 		gi.sound (self, CHAN_BODY, gi.soundindex ("misc/udeath.wav"), 1, ATTN_NORM, 0);
 		for (n= 0; n < 4; n++)
@@ -208,22 +217,32 @@ void bot_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, 
 	}
 	else if (!self->deadflag)
 	{
-		rnd = random() * 3;
-
-		if (self->viewheight < 0)
-			self->s.frame = FRAME_crdeath1;
-		else if (rnd <= 1)
-			self->s.frame = FRAME_death101;
-		else if (rnd <= 2)
-			self->s.frame = FRAME_death201;
+		if (FreezeTagEnabled ())
+		{
+			self->s.frame = FRAME_stand01;
+			gi.sound (self, CHAN_VOICE, gi.soundindex ("*pain100_1.wav"), 1, ATTN_NORM, 0);
+		}
 		else
-			self->s.frame = FRAME_death301;
+		{
+			rnd = random() * 3;
 
-		gi.sound (self, CHAN_VOICE, gi.soundindex(va("*death%i.wav", (rand()%4)+1)), 1, ATTN_NORM, 0);
+			if (self->viewheight < 0)
+				self->s.frame = FRAME_crdeath1;
+			else if (rnd <= 1)
+				self->s.frame = FRAME_death101;
+			else if (rnd <= 2)
+				self->s.frame = FRAME_death201;
+			else
+				self->s.frame = FRAME_death301;
+
+			gi.sound (self, CHAN_VOICE, gi.soundindex(va("*death%i.wav", (rand()%4)+1)), 1, ATTN_NORM, 0);
+		}
 	}
 
 	// regular death
 	self->deadflag = DEAD_DEAD;
 
 	gi.linkentity(self);
+	if (FreezeTagEnabled ())
+		FreezeTagNoteDeath (self);
 }

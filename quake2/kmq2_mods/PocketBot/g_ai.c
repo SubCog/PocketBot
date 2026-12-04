@@ -470,6 +470,40 @@ void FoundTarget (edict_t *self)
 
 /*
 ===========
+PocketBotNoiseReaches
+
+A gunshot or impact only counts when this monster could actually hear it.
+Otherwise FindTarget keeps looking, so a distant bot shot does not hide the player.
+===========
+*/
+static qboolean PocketBotNoiseReaches (edict_t *self, edict_t *noise)
+{
+	vec3_t	temp;
+
+	if (!noise || !noise->inuse)
+		return false;
+
+	if (self->spawnflags & 1)
+	{
+		if (!visible (self, noise))
+			return false;
+	}
+	else if (!gi.inPHS (self->s.origin, noise->s.origin))
+		return false;
+
+	VectorSubtract (noise->s.origin, self->s.origin, temp);
+	if (VectorLength (temp) > 1000)
+		return false;
+
+	if (noise->areanum != self->areanum)
+		if (!gi.AreasConnected (self->areanum, noise->areanum))
+			return false;
+
+	return true;
+}
+
+/*
+===========
 FindTarget
 
 Self is currently not attacking anything, so try to find a target
@@ -527,12 +561,14 @@ qboolean FindTarget (edict_t *self)
 			return false;
 		}
 	}
-	else if (level.sound_entity_framenum >= (level.framenum - 1))
+	else if (level.sound_entity_framenum >= (level.framenum - 1)
+		&& PocketBotNoiseReaches (self, level.sound_entity))
 	{
 		client = level.sound_entity;
 		heardit = true;
 	}
-	else if (!(self->enemy) && (level.sound2_entity_framenum >= (level.framenum - 1)) && !(self->spawnflags & 1) )
+	else if (!(self->enemy) && (level.sound2_entity_framenum >= (level.framenum - 1)) && !(self->spawnflags & 1)
+		&& PocketBotNoiseReaches (self, level.sound2_entity))
 	{
 		client = level.sound2_entity;
 		heardit = true;
@@ -594,18 +630,24 @@ qboolean FindTarget (edict_t *self)
 			return false;
 		}
 
-		if (r == RANGE_NEAR)
+		/* Campaign: a human in line of sight inside normal sight range wakes
+		   the monster even when it is facing the other way. Ambush enforcers
+		   on base1 otherwise sit still until a shot. */
+		if (!(PocketBotsEnabled () && client->client && !client->bot_client))
 		{
-			if (client->show_hostile < level.time && !infront (self, client))
+			if (r == RANGE_NEAR)
 			{
-				return false;
+				if (client->show_hostile < level.time && !infront (self, client))
+				{
+					return false;
+				}
 			}
-		}
-		else if (r == RANGE_MID)
-		{
-			if (!infront (self, client))
+			else if (r == RANGE_MID)
 			{
-				return false;
+				if (!infront (self, client))
+				{
+					return false;
+				}
 			}
 		}
 

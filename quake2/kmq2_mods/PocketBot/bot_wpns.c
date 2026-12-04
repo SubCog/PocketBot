@@ -104,6 +104,9 @@ void bot_FireWeapon(edict_t	*self)
 	if (!self->enemy)
 		return;
 
+	if (FreezeTagEnabled () && FreezeTagFrozen (self->enemy))
+		return;
+
 	// set Quad/double flag
 	P_DamageModifier(self);
 	bot_is_quad = (self->client->quad_framenum > level.framenum);
@@ -238,6 +241,9 @@ void	bot_Attack(edict_t *self)
 	qboolean	can_see;
 
 	if (self->health <= 0)
+		return;
+
+	if (FreezeTagEnabled () && FreezeTagFrozen (self->enemy))
 		return;
 
 	if (pb)

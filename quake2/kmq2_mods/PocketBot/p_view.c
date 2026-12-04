@@ -258,7 +258,7 @@ void SV_CalcViewOffset (edict_t *ent)
 	angles = ent->client->ps.kick_angles;
 
 	// if dead, fix the angle and don't add any kick
-	if (ent->deadflag)
+	if (ent->deadflag && !FreezeTagFrozen (ent))
 	{
 		VectorClear (angles);
 
@@ -1107,6 +1107,14 @@ void G_SetClientFrame (edict_t *ent)
 
 	if (ent->s.modelindex != (MAX_MODELS-1)) //was 255
 		return;		// not in the player model
+
+	if (FreezeTagFrozen (ent))
+	{
+		ent->s.frame = FRAME_stand01;
+		ent->client->anim_priority = ANIM_DEATH;
+		ent->client->anim_end = FRAME_stand01;
+		return;
+	}
 
 	client = ent->client;
 

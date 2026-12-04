@@ -1420,6 +1420,7 @@ typedef struct
 // end AJ
 
 	qboolean	spectator;			// client is a spectator
+	int			freeze_team;		// freeze tag: 1 red, 2 blue
 } client_respawn_t;
 
 //========================================================================================
@@ -1671,7 +1672,10 @@ struct gclient_s
 
 // end AJ
 
-	int			megahealth_time;		// Knightmare- megahealth rot timer					
+	int			megahealth_time;		// Knightmare- megahealth rot timer
+
+	qboolean	frozen;				// freeze tag: waiting for a thaw
+	float		thaw_time;			// freeze tag: level.time when a thaw is allowed
 };
 
 // this stores the route-table data
@@ -2098,6 +2102,8 @@ int  DBall_CheckDMRules (void);
 
 
 float realrange (edict_t *self, edict_t *other);
+
+#include "pb_freeze.h"
 
 void G_ProjectSource2 (vec3_t point, vec3_t distance, vec3_t forward, vec3_t right, vec3_t up, vec3_t result);
 float vectoyaw2 (vec3_t vec);

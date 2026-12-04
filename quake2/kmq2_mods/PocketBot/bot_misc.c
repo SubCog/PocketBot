@@ -142,6 +142,11 @@ void bot_AnimateFrames (edict_t *self)
 		self->s.frame = FRAME_stand01;
 		return;
 	}
+	if (FreezeTagFrozen (self))
+	{
+		FreezeTagHold (self);
+		return;
+	}
 
 	if (self->s.modelindex != (MAX_MODELS-1)) // was 255
 	{
@@ -156,6 +161,11 @@ void bot_AnimateFrames (edict_t *self)
 		}
 		else
 		{	// gibbed, ready to spawn
+		if (FreezeTagFrozen (self))
+		{
+			FreezeTagHold (self);
+			return;
+		}
 		self->s.frame = 0;
 
 		if (self->timestamp < (level.time - 2))	// wait a bit
@@ -182,6 +192,11 @@ void bot_AnimateFrames (edict_t *self)
 		}
 		else	// must be ready to spawn
 		{
+			if (FreezeTagFrozen (self))
+			{
+				FreezeTagHold (self);
+				return;
+			}
 			CopyToBodyQue(self);
 			if (!PocketBotHandleRescueDeath (self)
 				&& !PocketBotHandleEnemyDeath (self))
@@ -1655,6 +1670,9 @@ qboolean SameTeam (edict_t *plyr1, edict_t *plyr2)
 			return false;
 		return true;
 	}
+
+	if (FreezeTagSameTeam (plyr1, plyr2))
+		return true;
 
 	if (ctf->value)
 	{

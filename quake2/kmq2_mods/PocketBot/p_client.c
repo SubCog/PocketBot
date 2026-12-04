@@ -245,7 +245,7 @@ void ClientObituary (edict_t *self, edict_t *inflictor, edict_t *attacker)
 	qboolean	ff;
 	qboolean	count_frags;
 
-	count_frags = deathmatch->value && RouteFragsCount ();
+	count_frags = deathmatch->value && RouteFragsCount () && !FreezeTagEnabled ();
 
 	if (coop->value && attacker->client)
 		meansOfDeath |= MOD_FRIENDLY_FIRE;
@@ -762,7 +762,8 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 	self->takedamage = DAMAGE_YES;
 	self->movetype = MOVETYPE_TOSS;
 
-	self->s.modelindex2 = 0;	// remove linked weapon model
+	if (!FreezeTagEnabled ())
+		self->s.modelindex2 = 0;	// remove linked weapon model
 // ZOID
 	self->s.modelindex3 = 0;	// remove linked ctf flag
 // ZOID
@@ -773,7 +774,8 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 	self->s.sound = 0;
 	self->client->weapon_sound = 0;
 
-	self->maxs[2] = -8;
+	if (!FreezeTagEnabled ())
+		self->maxs[2] = -8;
 
 //	self->solid = SOLID_NOT;
 	self->svflags |= SVF_DEADMONSTER;
@@ -789,7 +791,8 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 		if (RouteFragsCount ())
 			CTFFragBonuses (self, inflictor, attacker);
 // ZOID
-		TossClientWeapon (self);
+		if (!FreezeTagEnabled ())
+			TossClientWeapon (self);
 // ZOID
 		CTFPlayerResetGrapple (self);
 		CTFDeadDropFlag (self);
@@ -863,9 +866,16 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 //==============
 
 	// clear inventory
-	memset(self->client->pers.inventory, 0, sizeof(self->client->pers.inventory));
+	if (!FreezeTagEnabled ())
+		memset(self->client->pers.inventory, 0, sizeof(self->client->pers.inventory));
 
-	if (self->health < player_gib_health->value)
+	if (FreezeTagEnabled ())
+	{
+		if (self->health < 0)
+			self->health = 0;
+	}
+
+	if (!FreezeTagEnabled () && self->health < player_gib_health->value)
 	{	// gib
 		gi.sound (self, CHAN_BODY, gi.soundindex ("misc/udeath.wav"), 1, ATTN_NORM, 0);
 		for (n= 0; n < 4; n++)
@@ -893,6 +903,15 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 		{
 			static int i;
 
+			if (FreezeTagEnabled ())
+			{
+				self->s.frame = FRAME_stand01;
+				self->client->anim_priority = ANIM_DEATH;
+				self->client->anim_end = FRAME_stand01;
+				gi.sound (self, CHAN_VOICE, gi.soundindex ("*pain100_1.wav"), 1, ATTN_NORM, 0);
+			}
+			else
+			{
 			i = (i+1)%3;
 			// start a death animation
 			self->client->anim_priority = ANIM_DEATH;
@@ -917,12 +936,15 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 				break;
 			}
 			gi.sound (self, CHAN_VOICE, gi.soundindex(va("*death%i.wav", (rand()%4)+1)), 1, ATTN_NORM, 0);
+			}
 		}
 	}
 
 	self->deadflag = DEAD_DEAD;
 
 	gi.linkentity (self);
+	if (FreezeTagEnabled ())
+		FreezeTagNoteDeath (self);
 }
 
 //=======================================================================
@@ -1094,7 +1116,7 @@ float PlayersRangeFromSpot (edict_t *spot)
 //		player = &g_edicts[n];
 		player = players[n];
 
-		if (!player->inuse)
+		if (!player->inuse || !player->linkcount)
 			continue;
 
 		if (player->health <= 0)
@@ -1131,11 +1153,23 @@ static void FreshSpawnCycle (void)
 
 static qboolean DeathmatchPadUsed (edict_t *spot)
 {
-	int	i;
+	int		i;
+	vec3_t	v;
 
 	for (i = 0; i < used_dm_count; i++)
+	{
 		if (used_dm_pads[i] == spot)
 			return true;
+		/* Two info_player_deathmatch ents often share one coordinate.
+		   Pointer identity handed both out, and the second player
+		   spawned inside the first. */
+		if (FreezeTagEnabled () && used_dm_pads[i] && spot)
+		{
+			VectorSubtract (used_dm_pads[i]->s.origin, spot->s.origin, v);
+			if (VectorLength (v) < 96.0f)
+				return true;
+		}
+	}
 	return false;
 }
 
@@ -1162,10 +1196,27 @@ static qboolean DeathmatchSpawnOccupied (edict_t *spot)
 	for (n = 0; n < num_players; n++)
 	{
 		player = players[n];
-		if (!player || !player->inuse || player->health <= 0)
+		if (!player || !player->inuse || !player->linkcount)
 			continue;
 
 		VectorSubtract (spot->s.origin, player->s.origin, v);
+		/* Freeze tag keeps the body. A pad with anyone already on it,
+		   frozen or not, is taken. 96 clears the 32-unit boxes. */
+		if (FreezeTagEnabled ())
+		{
+			if (!player->client)
+				continue;
+			if (player->client->resp.spectator || player->client->pers.spectator)
+				continue;
+			if (player->solid == SOLID_NOT && player->health <= 0)
+				continue;
+			if (VectorLength (v) < 96.0f)
+				return true;
+			continue;
+		}
+
+		if (player->health <= 0)
+			continue;
 		if (VectorLength (v) < 200.0f)
 			return true;
 	}
@@ -1224,6 +1275,10 @@ static edict_t *SelectFarthestDeathmatchSpawnPointEx (int recycle)
 			if (DeathmatchPadUsed (spot))
 				continue;
 			if (pass == 0 && DeathmatchSpawnOccupied (spot))
+				continue;
+			/* Pass 1 used to hand out a pad someone was already on.
+			   In freeze tag that spawn kill freezes them for the round. */
+			if (FreezeTagEnabled () && DeathmatchSpawnOccupied (spot))
 				continue;
 
 			bestplayerdistance = PlayersRangeFromSpot (spot);
@@ -1369,9 +1424,26 @@ static qboolean PocketBotOriginBlocked (edict_t *self, vec3_t origin)
 		other = players[i];
 		if (!other || !other->inuse || other == self)
 			continue;
-		if (other->health <= 0 || other->solid == SOLID_NOT)
-			continue;
 		if (other->flags & (FL_POCKETBOT_STOWED | FL_POCKETBOT_CAPTURED))
+			continue;
+		if (!other->linkcount)
+			continue;
+
+		if (FreezeTagEnabled ())
+		{
+			if (!other->client)
+				continue;
+			if (other->client->resp.spectator || other->client->pers.spectator)
+				continue;
+			if (other->solid == SOLID_NOT && other->health <= 0)
+				continue;
+			VectorSubtract (other->s.origin, origin, diff);
+			if (VectorLength (diff) < PB_SPAWN_CLEARANCE)
+				return true;
+			continue;
+		}
+
+		if (other->health <= 0 || other->solid == SOLID_NOT)
 			continue;
 
 		VectorSubtract (other->s.origin, origin, diff);
@@ -1450,16 +1522,20 @@ void PocketBotFixSpawnOrigin (edict_t *ent, vec3_t origin)
 	int		attempt, spoke, slot, pass;
 	qboolean	need_spread, strict;
 
-	if (!ent || !PocketBotsEnabled ())
+	if (!ent || (!PocketBotsEnabled () && !FreezeTagEnabled ()))
 		return;
 
 	VectorSet (mins, -16, -16, -24);
 	VectorSet (maxs, 16, 16, 32);
 	VectorCopy (origin, base);
 
-	/* Bots always take a unique ring slot so they don't land on the pad
-	   origin even when the clearance check still looks free. */
-	need_spread = ent->bot_client || PocketBotOriginBlocked (ent, origin);
+	/* Campaign bots always take a unique ring slot so they don't land on the
+	   pad origin even when the clearance check still looks free.
+	   Freeze tag stays on a clear pad and only steps off when someone is there. */
+	if (FreezeTagEnabled () && !PocketBotsEnabled ())
+		need_spread = PocketBotOriginBlocked (ent, origin);
+	else
+		need_spread = ent->bot_client || PocketBotOriginBlocked (ent, origin);
 	if (!need_spread)
 		return;
 
@@ -1948,6 +2024,7 @@ void PutClientInServer (edict_t *ent)
 	client->pers = saved;
 	client->resp = resp;
 	client->team = team;
+	FreezeTagAssign (ent);
 	client->lag_trail = lag_trail;
 	client->lag_angles = lag_angles;
 	client->latency = latency;
@@ -2063,15 +2140,15 @@ void PutClientInServer (edict_t *ent)
 	VectorCopy (ent->s.origin, ent->s.old_origin);
 	RouteMapping_NoteSpawn (ent);
 
-	/* PocketBot: spread stacked respawns off the single SP pad. */
-	if (PocketBotsEnabled ())
+	/* Spread stacked respawns off a shared pad. */
+	if (PocketBotsEnabled () || FreezeTagEnabled ())
 	{
 		PocketBotFixSpawnOrigin (ent, ent->s.origin);
 		VectorCopy (ent->s.origin, ent->s.old_origin);
 		client->ps.pmove.origin[0] = ent->s.origin[0] * 8;
 		client->ps.pmove.origin[1] = ent->s.origin[1] * 8;
 		client->ps.pmove.origin[2] = ent->s.origin[2] * 8;
-		if (ent->bot_client)
+		if (PocketBotsEnabled () && ent->bot_client)
 			ent->flags |= FL_IMMUNE_LASER;
 	}
 
@@ -2107,8 +2184,9 @@ void PutClientInServer (edict_t *ent)
 	{	// could't spawn in?
 	}
 
-	/* If still overlapping the human, nudge again (KillBox will not remove them). */
-	if (PocketBotsEnabled () && ent->bot_client && PocketBotOriginBlocked (ent, ent->s.origin))
+	/* If still overlapping someone, nudge again. Freeze tag does not telefrag. */
+	if (((PocketBotsEnabled () && ent->bot_client) || FreezeTagEnabled ())
+		&& PocketBotOriginBlocked (ent, ent->s.origin))
 	{
 		PocketBotFixSpawnOrigin (ent, ent->s.origin);
 		VectorCopy (ent->s.origin, ent->s.old_origin);
@@ -2375,6 +2453,8 @@ void ClientUserinfoChanged (edict_t *ent, char *userinfo)
 
 		gi.TagFree(s);
 	}
+
+	FreezeTagApplySkin (ent);
 
 	// fov
 	if (deathmatch->value && ((int)dmflags->value & DF_FIXED_FOV))
@@ -2667,6 +2747,9 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 
 // AJ
 	// Expert: Check if player needs to be pulled by hook
+	if ( (sk_hook_style->value == 0) && client->hook && client->hook->inuse
+		&& client->hook->owner == ent )
+		CTFGrappleDrawCable (client->hook);
 	if ( (sk_hook_style->value == 0) && (client->on_hook == true) )
 		Pull_Grapple (ent);
 // end AJ
@@ -2701,6 +2784,8 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 
 	if (ent->movetype == MOVETYPE_NOCLIP)
 		client->ps.pmove.pm_type = PM_SPECTATOR;
+	else if (FreezeTagFrozen (ent))
+		client->ps.pmove.pm_type = PM_FREEZE;
 	else if (ent->s.modelindex != (MAX_MODELS-1)) //was 255
 		client->ps.pmove.pm_type = PM_GIB;
 	else if (ent->deadflag)
@@ -2769,7 +2854,7 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 	if (pm.groundentity)
 		ent->groundentity_linkcount = pm.groundentity->linkcount;
 
-	if (ent->deadflag)
+	if (ent->deadflag && !FreezeTagFrozen (ent))
 	{
 		client->ps.viewangles[ROLL] = 40;
 		client->ps.viewangles[PITCH] = -15;
@@ -3151,6 +3236,8 @@ void ClientBeginServerFrame (edict_t *ent)
 
 	if (ent->deadflag)
 	{
+		if (FreezeTagFrozen (ent))
+			return;
 		// wait for any button just going down
 		if ( level.time > client->respawn_time)
 		{

@@ -230,7 +230,7 @@ void Make_Hook (edict_t *ent)
 	hook->solid = SOLID_BBOX;
 	// no misprediction on hit
 	hook->svflags |= SVF_DEADMONSTER;
-	hook->s.effects = EF_GREENGIB;
+	hook->s.effects = 0;
 	hook->s.renderfx = RF_FULLBRIGHT;
 	VectorClear (hook->mins);
 	VectorClear (hook->maxs);

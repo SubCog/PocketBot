@@ -277,6 +277,7 @@
     <ClCompile Include="pb_match_report.c" />
     <ClCompile Include="pb_loadout.c" />
     <ClCompile Include="pb_mapstate.c" />
+    <ClCompile Include="pb_freeze.c" />
     <ClCompile Include="camclient.c" />
     <ClCompile Include="dm_ball.c" />
     <ClCompile Include="dm_tag.c" />

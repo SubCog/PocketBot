@@ -576,7 +576,10 @@ qboolean KillBox (edict_t *ent)
 		if (!tr.ent)
 			break;
 
-		/* PocketBot: never telefrag the human player. */
+		/* PocketBot: never telefrag the human player.
+		   Freeze tag: a spawn kill freezes that player for the whole round. */
+		if (FreezeTagEnabled () && tr.ent->client)
+			break;
 		if (PocketBotsEnabled() && tr.ent->client && !tr.ent->bot_client)
 			break;
 
@@ -604,7 +607,10 @@ qboolean KillBox (edict_t *ent)
 		if (entdist(trav, ent) > 42)
 			continue;
 
-		/* PocketBot: never telefrag the human player. */
+		/* PocketBot: never telefrag the human player.
+		   Freeze tag: a spawn kill freezes that player for the whole round. */
+		if (FreezeTagEnabled () && trav->client)
+			continue;
 		if (PocketBotsEnabled() && trav->client && !trav->bot_client)
 			continue;
 
