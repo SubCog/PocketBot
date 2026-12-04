@@ -1657,6 +1657,10 @@ no_spawnbots:
 		G_RunEntity (ent);
 	}
 
+	/* After weapon code has set skinnum, put any bot back on its own skin
+	   before the snapshot. A borrowed slot draws as whoever owns it. */
+	PocketBotPinBotModels ();
+
 	// see if it is time to end a deathmatch
 	CheckDMRules ();
 

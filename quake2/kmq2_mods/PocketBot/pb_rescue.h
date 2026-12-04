@@ -24,6 +24,10 @@ void		PocketBotApplyIdentity (edict_t *bot, const char *name, const char *skin);
 struct bot_info_s *PocketBotMakeRescueBotData (const char *name, const char *skin);
 qboolean	PocketBotHandleRescueDeath (edict_t *bot);
 void		PocketBotWakeCaptured (edict_t *bot, edict_t *human);
+/* True while a living captive is rendered through this client skin slot. */
+qboolean	PocketBotRescueDisplayBusy (int slot);
+/* Put a living bot's model back on its own client slot if a corpse stole it. */
+void		PocketBotPinBotModels (void);
 edict_t		*PocketBotPickFreeSquadDrop (void);
 
 /* Legacy name used by m_actor / m_insane call sites during transition. */

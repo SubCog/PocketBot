@@ -31,10 +31,25 @@ class LithiumConfigTests(unittest.TestCase):
         self.assertIn('set rune_flags "63"', lines)
 
     def test_hook_off_clears_both_hooks(self):
-        lines = '\n'.join(lithium_config_lines({'hook_mode': HOOK_OFF, 'use_runes': 1}))
+        lines = '\n'.join(lithium_config_lines({
+            'hook_mode': HOOK_OFF,
+            'use_runes': 1,
+            'sk_hook_offhand': 1,
+        }))
         self.assertIn('set use_hook "0"', lines)
         self.assertIn('set grapple "0"', lines)
+        self.assertIn('set sk_hook_offhand "0"', lines)
         self.assertIn('set use_runes "1"', lines)
+
+    def test_rope_mode_uses_the_hook_model_instead_of_the_grenade_default(self):
+        from lithium import GRENADE_MDL, ROPE_MDL
+        lines = '\n'.join(lithium_config_lines({'hook_mode': HOOK_ROPE, 'grapple_mdl': GRENADE_MDL}))
+        self.assertIn(ROPE_MDL, lines)
+        custom = '\n'.join(lithium_config_lines({
+            'hook_mode': HOOK_ROPE,
+            'grapple_mdl': 'models/items/hook/tris.md2',
+        }))
+        self.assertIn('models/items/hook/tris.md2', custom)
 
     def test_arena_config_includes_lithium(self):
         cfg = make_launch_config({'hostname': 'Match', 'use_runes': 1, 'hook_mode': HOOK_ROPE})

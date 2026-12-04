@@ -649,6 +649,10 @@ static int PocketBotFindFreeCorpseSlot (void)
 			continue;
 		if (PocketBotCorpseUsesClientSlot (i))
 			continue;
+		/* Captives render through a free client slot. Giving that slot to
+		   a corpse paints the dead enemy's skin onto the standing rescue. */
+		if (PocketBotRescueDisplayBusy (i))
+			continue;
 		return i;
 	}
 	return -1;
@@ -663,9 +667,29 @@ void PocketBotNoteCorpse (edict_t *body, edict_t *ent)
 		return;
 	PocketBotCorpseConfigString (ent, pb_corpse_cfg[idx], (int)sizeof(pb_corpse_cfg[idx]));
 	/* Refresh the slot now, while the bot is still connected. Disconnect
-	   must not be the only writer — an empty string draws as male/grunt. */
+	   must not be the only writer — an empty string draws as male/grunt.
+	   Never paint onto a captive or some other live client: a corrupted
+	   skinnum low byte would leave that rescue standing as this enemy
+	   until the rescue itself dies and respawns. */
 	if (body->s.modelindex == (MAX_MODELS - 1) && pb_corpse_cfg[idx][0])
-		gi.configstring (CS_PLAYERSKINS + (body->s.skinnum & 0xff), pb_corpse_cfg[idx]);
+	{
+		int	skinSlot;
+		int	own;
+
+		skinSlot = body->s.skinnum & 0xff;
+		own = (int)(ent - g_edicts - 1);
+		if (skinSlot != own || PocketBotRescueDisplayBusy (skinSlot))
+		{
+			int	neu;
+
+			neu = PocketBotFindFreeCorpseSlot ();
+			if (neu < 0)
+				return;
+			body->s.skinnum = (body->s.skinnum & ~0xff) | neu;
+			skinSlot = neu;
+		}
+		gi.configstring (CS_PLAYERSKINS + skinSlot, pb_corpse_cfg[idx]);
+	}
 }
 
 void PocketBotRefreshCorpseSkin (int slot)

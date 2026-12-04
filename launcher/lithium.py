@@ -9,6 +9,8 @@ HOOK_OFF = 'Off'
 HOOK_LASER = 'Lithium laser'
 HOOK_ROPE = 'CTF rope'
 HOOK_MODES = (HOOK_OFF, HOOK_LASER, HOOK_ROPE)
+GRENADE_MDL = 'models/objects/grenade2/tris.md2'
+ROPE_MDL = 'models/weapons/grapple/hook/tris.md2'
 
 # key, label, default 0/1, rune_flags bit
 RUNE_BITS = (
@@ -85,7 +87,7 @@ OTHER_NUMBERS = (
 def _defaults() -> dict:
     data: dict = {
         'hook_mode': HOOK_LASER,
-        'grapple_mdl': 'models/objects/grenade2/tris.md2',
+        'grapple_mdl': GRENADE_MDL,
     }
     for key, _label, default, _bit in RUNE_BITS:
         data[key] = default
@@ -125,7 +127,7 @@ def _num(settings: dict, key: str, default, low, high) -> str:
 def _quote(value: str) -> str:
     first = str(value).splitlines()
     clean = ''.join(c for c in (first[0] if first else '') if c not in '\x00"\\;')
-    return '"' + (clean[:110] or 'models/objects/grenade2/tris.md2') + '"'
+    return '"' + (clean[:110] or GRENADE_MDL) + '"'
 
 
 def lithium_config_lines(settings: dict | None) -> list[str]:
@@ -151,14 +153,18 @@ def lithium_config_lines(settings: dict | None) -> list[str]:
         f'set use_hook "{use_hook}"',
         f'set sk_hook_style "{style}"',
         f'set grapple "{grapple}"',
-        f'set sk_hook_offhand "{_flag(settings, "sk_hook_offhand")}"',
+        f'set sk_hook_offhand "{"0" if mode == HOOK_OFF else _flag(settings, "sk_hook_offhand")}"',
         f'set sk_new_hand_hook "{_flag(settings, "sk_new_hand_hook")}"',
         f'set sk_hook_sky "{_flag(settings, "sk_hook_sky")}"',
     ]
     for key, _label, default, low, high in HOOK_NUMBERS:
         lines.append(f'set {key} "{_num(settings, key, default, low, high)}"')
-    model = settings.get('grapple_mdl', LITHIUM_DEFAULTS['grapple_mdl'])
-    lines.append('set grapple_mdl ' + _quote(str(model)))
+    model = str(settings.get('grapple_mdl', LITHIUM_DEFAULTS['grapple_mdl']) or '').strip()
+    # The grenade is the baseq2 stand-in. CTF rope should fire the hook mesh
+    # unless the player typed a different model on purpose.
+    if mode == HOOK_ROPE and model in ('', GRENADE_MDL):
+        model = ROPE_MDL
+    lines.append('set grapple_mdl ' + _quote(model))
     for key, _label, default in SWING_TOGGLES:
         lines.append(f'set {key} "{_flag(settings, key)}"')
     for key, _label, default, low, high in SWING_NUMBERS:

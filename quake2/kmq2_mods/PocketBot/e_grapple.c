@@ -388,7 +388,7 @@ void Pull_Grapple (edict_t *player)
 
 void Cmd_Hook_f (edict_t *ent)
 {
-	if (!sk_hook_offhand->value || ent->deadflag || ent->client->hook_frame > level.framenum)
+	if (!use_hook->value || !sk_hook_offhand->value || ent->deadflag || ent->client->hook_frame > level.framenum)
 		return;
 
 	Throw_Grapple (ent);

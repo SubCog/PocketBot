@@ -281,12 +281,37 @@ static int PocketBotAllocDisplaySlot (void)
 	return -1;
 }
 
+qboolean PocketBotRescueDisplayBusy (int slot)
+{
+	int	i;
+
+	if (slot < 0 || slot >= MAX_CLIENTS)
+		return false;
+	for (i = 0; i < pb_rescue_count; i++)
+	{
+		edict_t	*prisoner;
+
+		if (pb_rescue_list[i].used)
+			continue;
+		if (pb_rescue_list[i].display_slot != slot)
+			continue;
+		prisoner = pb_rescue_list[i].ent;
+		if (!prisoner || !prisoner->inuse || prisoner->health <= 0)
+			continue;
+		return true;
+	}
+	return false;
+}
+
 static void PocketBotReleaseDisplaySlot (int slot)
 {
 	if (slot < 0 || slot >= MAX_CLIENTS)
 		return;
 	/* Don't clear if a live client now owns the slot. */
 	if (g_edicts[slot + 1].inuse && g_edicts[slot + 1].client)
+		return;
+	/* A body-queue corpse may still be drawn through this slot. */
+	if (PocketBotCorpseUsesClientSlot (slot))
 		return;
 	gi.configstring (CS_PLAYERSKINS + slot, "");
 }
@@ -1173,12 +1198,15 @@ void PocketBotRescueFrame (void)
 		}
 		slot_ent = g_edicts + 1 + pb_rescue_list[i].display_slot;
 		if (slot_ent->inuse
+			|| PocketBotCorpseUsesClientSlot (pb_rescue_list[i].display_slot)
 			|| prisoner->s.modelindex != (MAX_MODELS - 1)
 			|| (prisoner->s.skinnum & 0xff) != pb_rescue_list[i].display_slot)
 		{
-			/* Slot stolen, or actor pain / monster code overwrote the skin
-			   (skinnum 1 with no clientinfo draws as male/grunt). */
-			if (slot_ent->inuse)
+			/* Slot stolen by a live client or a corpse skin, or actor code
+			   overwrote skinnum (an empty slot draws as male/grunt, a
+			   stolen one draws as whoever died in it). */
+			if (slot_ent->inuse
+				|| PocketBotCorpseUsesClientSlot (pb_rescue_list[i].display_slot))
 				pb_rescue_list[i].display_slot = PocketBotAllocDisplaySlot ();
 			PocketBotDressPrisoner (prisoner, pb_rescue_list[i].skin,
 				pb_rescue_list[i].display_slot);
@@ -1226,5 +1254,50 @@ void PocketBotRescueFrame (void)
 		}
 		/* Slot pressure / free-squad wait: try again next frame. */
 		return;
+	}
+}
+
+void PocketBotPinBotModels (void)
+{
+	int		i;
+
+	if (!PocketBotsEnabled ())
+		return;
+
+	for (i = 0; i < num_players; i++)
+	{
+		edict_t	*bot;
+		int		slot;
+		qboolean	stolen;
+
+		bot = players[i];
+		if (!bot || !bot->inuse || !bot->bot_client || !bot->client)
+			continue;
+		if (bot->health <= 0 || bot->deadflag)
+			continue;
+		if (bot->flags & FL_POCKETBOT_STOWED)
+			continue;
+
+		slot = (int)(bot - g_edicts - 1) & 0xff;
+		stolen = false;
+		/* A corpse left on this client slot keeps the dead enemy's skin
+		   in the configstring, so this bot draws as that enemy until
+		   respawn rewrites userinfo. */
+		if (PocketBotCorpseUsesClientSlot (slot))
+		{
+			PocketBotMigrateCorpsesOffSlot (slot);
+			if (!PocketBotCorpseUsesClientSlot (slot))
+				stolen = true;
+		}
+		if (bot->s.modelindex == (MAX_MODELS - 1)
+			&& (bot->s.skinnum & 0xff) == slot
+			&& !stolen)
+			continue;
+
+		bot->s.modelindex = MAX_MODELS - 1;
+		bot->s.modelindex2 = MAX_MODELS - 1;
+		bot->s.skinnum = (bot->s.skinnum & ~0xff) | slot;
+		if (bot->botdata && bot->botdata->skin && bot->botdata->skin[0])
+			PocketBotApplyIdentity (bot, NULL, bot->botdata->skin);
 	}
 }

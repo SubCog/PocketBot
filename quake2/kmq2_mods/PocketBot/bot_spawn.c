@@ -387,7 +387,9 @@ edict_t *spawn_bot_with_botdata (bot_info_t *botdata)
 
 	ClientConnect (bot, userinfo, false);
 
-	if (ctf->value)
+	/* Campaign coop rotates squad, rescue, and enemy bots constantly.
+	   Arena still announces joins. */
+	if (ctf->value && !PocketBotsEnabled ())
 	{
 		my_bprintf(PRINT_HIGH, "%s joined the %s team.\n",
 			bot->client->pers.netname, CTFTeamName(bot->client->resp.ctf_team));
@@ -417,11 +419,14 @@ edict_t *spawn_bot_with_botdata (bot_info_t *botdata)
 
 	bot->client->ps.fov = 90;
 
-	// send effect
-	gi.WriteByte (svc_muzzleflash);
-	gi.WriteShort (bot-g_edicts);
-	gi.WriteByte (MZ_LOGIN);
-	gi.multicast (bot->s.origin, MULTICAST_PVS);
+	// send effect (skip in campaign coop — bots come and go all map)
+	if (!PocketBotsEnabled ())
+	{
+		gi.WriteByte (svc_muzzleflash);
+		gi.WriteShort (bot-g_edicts);
+		gi.WriteByte (MZ_LOGIN);
+		gi.multicast (bot->s.origin, MULTICAST_PVS);
+	}
 
 	// copy the bot stats
 	memcpy(bot->bot_stats, &(botdata->bot_stats), sizeof(bot_stats_t));
@@ -441,7 +446,8 @@ edict_t *spawn_bot_with_botdata (bot_info_t *botdata)
 	bot->map = G_CopyString(botdata->name);
 //	strcpy(bot->client->pers.netname, botdata->name);
 	Com_strcpy(bot->client->pers.netname, sizeof(bot->client->pers.netname), botdata->name);
-	my_bprintf(PRINT_HIGH, "%s entered the game", bot->client->pers.netname);
+	if (!PocketBotsEnabled ())
+		my_bprintf(PRINT_HIGH, "%s entered the game", bot->client->pers.netname);
 
 // AJ change weapon if started with other than blaster..
 // AJ force to best weapon
@@ -539,7 +545,8 @@ edict_t *spawn_bot_with_botdata (bot_info_t *botdata)
 		my_bprintf(PRINT_HIGH, " (no view weapon)");
 	}
 */
-	my_bprintf(PRINT_HIGH, "\n");
+	if (!PocketBotsEnabled ())
+		my_bprintf(PRINT_HIGH, "\n");
 
 	bot_count++;
 

@@ -1957,18 +1957,14 @@ void PutClientInServer (edict_t *ent)
 // This code was in initclientpersistent but needs ent-> for bot detection
 // AJ - change grapple use from just CTF to dependent on use_hook
 // special case it so that bots still get CTF grapple when hook_offhand set
+	/* Off-hand used to hand bots a grapple and force the cvar back on
+	   even when the launcher set the hook to Off. */
 	if (use_hook->value)
 		client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 1;
 	else
 	{
 		client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 0;
 		gi.cvar_forceset("grapple", "0");
-	}
-
-	if (sk_hook_offhand->value && ent->bot_client)
-	{
-		client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 1;
-		gi.cvar_forceset("grapple", "1");
 	}
 // end AJ
 
@@ -2261,9 +2257,6 @@ void ClientBegin (edict_t *ent)
 	if (use_hook->value)
 		ent->client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 1;
 	else ent->client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 0;
-
-	if (sk_hook_offhand->value && ent->bot_client)
-		ent->client->pers.inventory[ITEM_INDEX(FindItem("Grapple"))] = 1;
 // end AJ
 
 	if (deathmatch->value)
@@ -2494,7 +2487,7 @@ qboolean ClientConnect (edict_t *ent, char *userinfo)
 
 	ClientUserinfoChanged (ent, userinfo);
 
-	if (game.maxclients > 1)
+	if (game.maxclients > 1 && !(ent->bot_client && PocketBotsEnabled ()))
 		gi.dprintf ("%s connected\n", ent->client->pers.netname);
 
 	ent->client->pers.connected = true;
@@ -2525,7 +2518,9 @@ void ClientDisconnect (edict_t *ent)
 
 	botRemovePlayer(ent);
 
-	my_bprintf (PRINT_HIGH, "%s disconnected\n", ent->client->pers.netname);
+	/* Campaign coop drops and respawns bots through the map. Arena still announces. */
+	if (!(ent->bot_client && PocketBotsEnabled ()))
+		my_bprintf (PRINT_HIGH, "%s disconnected\n", ent->client->pers.netname);
 
 //============
 //ROGUE
@@ -2553,11 +2548,14 @@ void ClientDisconnect (edict_t *ent)
 	CTFDeadDropTech(ent);
 // ZOID
 
-	// send effect
-	gi.WriteByte (svc_muzzleflash);
-	gi.WriteShort (ent-g_edicts);
-	gi.WriteByte (MZ_LOGOUT);
-	gi.multicast (ent->s.origin, MULTICAST_PVS);
+	// send effect (skip the logout burst for campaign bots)
+	if (!(ent->bot_client && PocketBotsEnabled ()))
+	{
+		gi.WriteByte (svc_muzzleflash);
+		gi.WriteShort (ent-g_edicts);
+		gi.WriteByte (MZ_LOGOUT);
+		gi.multicast (ent->s.origin, MULTICAST_PVS);
+	}
 
 	gi.unlinkentity (ent);
 	ent->s.modelindex = 0;
@@ -2966,7 +2964,7 @@ done_all_bots:
 	// Expert Hook : Grapple command code
 	// Expert Pogo : Pogo command code
 	// Check to see if player pressing the "use" key
-	if (sk_hook_offhand->value && //|| expflags & EXPERT_POGO) &&
+	if (use_hook->value && sk_hook_offhand->value && //|| expflags & EXPERT_POGO) &&
 		ent->client->buttons & BUTTON_USE &&
 	    !ent->deadflag &&
 	    client->hook_frame <= level.framenum
@@ -3010,7 +3008,7 @@ done_all_bots:
 	}
 
 	// Expert: Check to see if the grapple key was released
-	if (sk_hook_offhand->value && Ended_Grappling (client) &&
+	if (use_hook->value && sk_hook_offhand->value && Ended_Grappling (client) &&
 		!ent->deadflag && client->hook)
 	{
 		if (sk_hook_style->value == 1)
