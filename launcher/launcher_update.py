@@ -266,22 +266,44 @@ function Copy-Tree($from, $to, $skip) {{
   }}
   return $failed
 }}
+function Copy-ReleaseFile($from, $to) {{
+  $last = 'copy failed'
+  for ($try = 0; $try -lt 40; $try++) {{
+    try {{
+      Copy-Item -LiteralPath $from -Destination $to -Force
+      return $true
+    }} catch {{
+      $last = $_.Exception.Message
+      Start-Sleep -Milliseconds 250
+    }}
+  }}
+  Note ((Split-Path -Leaf $to) + ': ' + $last)
+  return $false
+}}
 try {{
   Note 'waiting for the launcher to close'
-  while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) {{
+  # PyInstaller keeps a parent process after Python exits, and that parent
+  # still has the exe locked. Wait for every launcher process, not one pid.
+  $deadline = (Get-Date).AddSeconds(45)
+  do {{
+    $alive = @(Get-Process -Name 'PocketBot_Launcher' -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne $PID }})
+    if ($alive.Count -eq 0) {{ break }}
     Start-Sleep -Milliseconds 300
-  }}
+  }} while ((Get-Date) -lt $deadline)
   $keep = @($exeName, $versionName)
   $problems = Copy-Tree $stage $dest $keep
   if ($problems -gt 0) {{
-    Note 'left the current launcher in place'
-    Start-Clean (Join-Path $dest $exeName)
-  }} else {{
-    Copy-Item -LiteralPath (Join-Path $stage $exeName) -Destination (Join-Path $dest $exeName) -Force
-    Copy-Item -LiteralPath (Join-Path $stage $versionName) -Destination (Join-Path $dest $versionName) -Force
-    Note 'updated'
-    Start-Clean (Join-Path $dest $exeName)
+    Note 'some game files were left unchanged'
   }}
+  $exeTo = Join-Path $dest $exeName
+  $exeOk = Copy-ReleaseFile (Join-Path $stage $exeName) $exeTo
+  $verOk = Copy-ReleaseFile (Join-Path $stage $versionName) (Join-Path $dest $versionName)
+  if ($exeOk -and $verOk) {{
+    Note 'updated'
+  }} else {{
+    Note 'left the current launcher in place'
+  }}
+  Start-Clean $exeTo
 }} catch {{
   Note $_.Exception.Message
   Start-Clean (Join-Path $dest $exeName)
