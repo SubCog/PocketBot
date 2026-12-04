@@ -45,7 +45,7 @@ class LaunchRegressionTests(unittest.TestCase):
     def test_balance_enabled_missing_exe_shows_error_instead_of_crashing(self):
         settings = balanced_starters_preset()
         settings.update(exe='C:/not/installed/quake2.exe', mod='ultra', mode='Local / LAN',
-                        game_type='Automatic / mod default', weapon_mode='Normal arsenal')
+                        game_type='Free-for-all deathmatch', weapon_mode='Customize Arsenal')
         app = FakeLauncher(settings)
         with patch('launcher.messagebox.showerror') as error:
             Launcher.launch(app)
@@ -61,7 +61,7 @@ class LaunchRegressionTests(unittest.TestCase):
             mod.mkdir()
             settings = balanced_starters_preset()
             settings.update(exe=str(exe), mod='ultra', mode='Local / LAN',
-                            game_type='Automatic / mod default', weapon_mode='Normal arsenal',
+                            game_type='Free-for-all deathmatch', weapon_mode='Customize Arsenal',
                             balance_profile=PROFILE_CLASSIC, favorite_hotkey=0)
             app = FakeLauncher(settings)
             process = SimpleNamespace(pid=987, returncode=None, poll=lambda: None)

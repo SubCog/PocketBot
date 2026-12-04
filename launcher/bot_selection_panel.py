@@ -75,17 +75,15 @@ class BotSelectionPanel(ttk.Frame):
         self.scan_btn.pack(side='left', padx=4)
         self.expand_btn = ttk.Button(bar, text='Show stats', command=self.toggle_expanded)
         self.expand_btn.pack(side='right')
-        self.hint_label = tk.Label(
-            preset_panel,
-            text=hint or (
-                'Check the bots who enter this mission.'
-                if roster_only else
-                'Presets are *_bots.cfg files. “Select by model” builds a pool from checked models '
-                '(skins auto-check). Model picks stay in memory when you switch presets.'
-            ),
-            bg=PANEL, fg=MUTED, wraplength=420 if roster_only else 700, justify='left',
-        )
-        self.hint_label.pack(anchor='w', padx=12, pady=(0, 10))
+        if hint is None and roster_only:
+            hint = 'Check the bots who enter this mission.'
+        self.hint_label = None
+        if hint:
+            self.hint_label = tk.Label(
+                preset_panel, text=hint, bg=PANEL, fg=MUTED,
+                wraplength=420 if roster_only else 700, justify='left',
+            )
+            self.hint_label.pack(anchor='w', padx=12, pady=(0, 10))
         self._roster_only = bool(roster_only)
         if self._roster_only:
             for child in bar.winfo_children():

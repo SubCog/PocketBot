@@ -41,15 +41,19 @@ class LithiumConfigTests(unittest.TestCase):
         self.assertIn('set sk_hook_offhand "0"', lines)
         self.assertIn('set use_runes "1"', lines)
 
-    def test_rope_mode_uses_the_hook_model_instead_of_the_grenade_default(self):
+    def test_hook_head_keeps_whichever_model_was_chosen(self):
         from lithium import GRENADE_MDL, ROPE_MDL
-        lines = '\n'.join(lithium_config_lines({'hook_mode': HOOK_ROPE, 'grapple_mdl': GRENADE_MDL}))
-        self.assertIn(ROPE_MDL, lines)
-        custom = '\n'.join(lithium_config_lines({
+        grenade = '\n'.join(lithium_config_lines({
             'hook_mode': HOOK_ROPE,
-            'grapple_mdl': 'models/items/hook/tris.md2',
+            'grapple_mdl': GRENADE_MDL,
         }))
-        self.assertIn('models/items/hook/tris.md2', custom)
+        self.assertIn(GRENADE_MDL, grenade)
+        self.assertNotIn(ROPE_MDL, grenade)
+        rope = '\n'.join(lithium_config_lines({
+            'hook_mode': HOOK_LASER,
+            'grapple_mdl': ROPE_MDL,
+        }))
+        self.assertIn(ROPE_MDL, rope)
 
     def test_arena_config_includes_lithium(self):
         cfg = make_launch_config({'hostname': 'Match', 'use_runes': 1, 'hook_mode': HOOK_ROPE})

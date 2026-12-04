@@ -7,7 +7,7 @@ with tempfile.TemporaryDirectory() as td, patch.object(launcher, 'app_data_path'
     app=launcher.Launcher()
     app.geometry('1420x900+0+0')
     app.vars['balance_enabled'].set('1')
-    app.tabs.select(app.balance_tab)
+    app.tabs.select(app.lithium_tab)
     app.balance_tabs.select(0)
     app.update_idletasks();app.update()
     ImageGrab.grab(bbox=(0,0,1440,930)).save('/mnt/data/working_v058/screenshot_weapon_references_v058.png')

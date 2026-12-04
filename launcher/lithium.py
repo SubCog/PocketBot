@@ -79,8 +79,8 @@ OTHER_TOGGLES = (
     ('mega_gibs', 'Extra gibs', 0),
 )
 OTHER_NUMBERS = (
-    ('fast_respawn', 'Faster respawn as players join', 0.75, 0, 10),
-    ('rast_pbound', 'Fast-respawn player cap', 16, 0, 64),
+    ('fast_respawn', 'Player respawn pace', 0.75, 0, 10),
+    ('rast_pbound', 'Player respawn pace cap', 16, 0, 64),
 )
 
 
@@ -160,11 +160,7 @@ def lithium_config_lines(settings: dict | None) -> list[str]:
     for key, _label, default, low, high in HOOK_NUMBERS:
         lines.append(f'set {key} "{_num(settings, key, default, low, high)}"')
     model = str(settings.get('grapple_mdl', LITHIUM_DEFAULTS['grapple_mdl']) or '').strip()
-    # The grenade is the baseq2 stand-in. CTF rope should fire the hook mesh
-    # unless the player typed a different model on purpose.
-    if mode == HOOK_ROPE and model in ('', GRENADE_MDL):
-        model = ROPE_MDL
-    lines.append('set grapple_mdl ' + _quote(model))
+    lines.append('set grapple_mdl ' + _quote(model or GRENADE_MDL))
     for key, _label, default in SWING_TOGGLES:
         lines.append(f'set {key} "{_flag(settings, key)}"')
     for key, _label, default, low, high in SWING_NUMBERS:

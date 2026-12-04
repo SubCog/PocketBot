@@ -84,12 +84,20 @@ _ensure_stable_runtime()
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 
-from core import APP_VERSION, Library, LogInterpreter, make_launch_args, make_launch_config, write_launch_files, now_iso, compatible_map_type, effective_map_type, map_author, author_row_name, library_menu_entries, library_row_label, LIBRARY_ALL, LIBRARY_CATEGORIES, map_library_category, lookup_tastyspleen_author, apply_map_default_bots, is_duel_count, describe_route_coverage, active_route_files, backup_active_routes, route_default_players
+from core import APP_VERSION, Library, LogInterpreter, make_launch_args, make_launch_config, write_launch_files, now_iso, compatible_map_type, effective_map_type, map_author, author_row_name, library_menu_entries, library_row_label, LIBRARY_ALL, LIBRARY_CATEGORIES, map_library_category, lookup_tastyspleen_author, apply_map_default_bots, is_duel_count, describe_route_coverage, active_route_files, backup_active_routes, route_default_players, ARENA_SKILL_LABELS, arena_skill_label
 from lithium import LITHIUM_DEFAULTS
 from lithium_tab import build_lithium_page
+from setup_history import (
+    delete_preset as delete_setup_preset,
+    describe_snapshot,
+    record_launch,
+    save_preset as save_setup_preset,
+)
 from balance import (SPECS, BALANCE_KEY_PREFIX, WISH_DEFAULTS, balanced_starters_preset,
                      default_balanced_settings, PROFILES, PROFILE_CLASSIC, START_WEAPONS, profile_cvar,
-                     resolved_start_weapon, safe_weapon_roster, BOT_DAMAGE_PAIRS, player_bot_config_key)
+                     resolved_start_weapon, safe_weapon_roster, BOT_DAMAGE_PAIRS, player_bot_config_key,
+                     WEAPON_MODE_DEFAULT, WEAPON_MODE_CUSTOM, WEAPON_MODE_SINGLE,
+                     is_single_weapon_mode, migrate_weapon_mode, custom_balance_enabled)
 from damage_controls import DamageStepper, OptionalDamageStepper
 from weapon_references import quake2_reference, QUAKE2_DM_NUMERIC, PAUL_PRESET_DAMAGE
 from bot_presets import (
@@ -158,8 +166,9 @@ DEFAULTS = {
     'bot_density': '1', 'specify_bot_num': 0,
     'bot_free_clients': '2', 'bot_allow_client_commands': 0, 'teamplay': 0,
     'timelimit': '15', 'fraglimit': '30', 'ctffraglimit': '150', 'dmflags': '0',
-    'game_type': 'Automatic / mod default', 'use_runes': 0,
-    'queue_random': 0, 'weapon_mode': 'Normal arsenal', 'onegun_weapon': '4', 'use_replacelist': 0, 'replace_file': 'replace.lst',
+    'freeze_rounds': '5',
+    'game_type': 'Free-for-all deathmatch', 'use_runes': 0, 'instagib': 0,
+    'queue_random': 0, 'weapon_mode': WEAPON_MODE_DEFAULT, 'onegun_weapon': '4', 'use_replacelist': 0, 'replace_file': 'replace.lst',
     'route_extra_paths': '',
     'share_routes': 1,
     'route_save_folder': 'pocketbot',
@@ -819,6 +828,10 @@ class Launcher(tk.Tk):
         st.map('Nav.TButton', background=[('active', PANEL)], foreground=[('active', INK)])
         st.configure('NavSelected.TButton', background=PANEL2, foreground=TEAL, padding=(14, 14), font=('Segoe UI Semibold', 10))
         st.map('NavSelected.TButton', background=[('active', PANEL2)], foreground=[('active', TEAL)])
+        st.configure('Choice.TButton', background=PANEL2, foreground=INK, padding=(10, 8), font=('Segoe UI', 10))
+        st.map('Choice.TButton', background=[('active', '#364964')])
+        st.configure('ChoiceSelected.TButton', background=TEAL, foreground='#0d1d28', padding=(10, 8), font=('Segoe UI Semibold', 10))
+        st.map('ChoiceSelected.TButton', background=[('active', '#71ecd5')])
         st.configure('TEntry', fieldbackground=PANEL2, foreground=INK, insertcolor=INK, padding=6)
         st.configure('AuthorHint.TEntry', fieldbackground=PANEL2, foreground=MUTED, insertcolor=INK, padding=6)
         install_search_styles(st)
@@ -866,6 +879,32 @@ class Launcher(tk.Tk):
             bordercolor=[('selected', TEAL), ('active', BORDER)],
             expand=[('selected', (0, 0, 0, 0))],
         )
+        # Same tab look, with room on the right for the preset buttons.
+        st.layout('Balance.TNotebook', st.layout('TNotebook'))
+        st.layout('Balance.TNotebook.Tab', st.layout('TNotebook.Tab'))
+        st.configure('Balance.TNotebook', background=BG, borderwidth=0, tabmargins=(4, 6, 248, 0))
+        st.configure(
+            'Balance.TNotebook.Tab',
+            background=PANEL,
+            foreground=MUTED,
+            padding=tab_pad,
+            borderwidth=1,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+            bordercolor=BORDER,
+        )
+        st.map(
+            'Balance.TNotebook.Tab',
+            background=[('selected', PANEL2), ('active', '#24344d')],
+            foreground=[('selected', INK), ('active', INK)],
+            padding=[('selected', tab_pad), ('active', tab_pad)],
+            lightcolor=[('selected', TEAL), ('active', BORDER)],
+            darkcolor=[('selected', PANEL2), ('active', BORDER)],
+            bordercolor=[('selected', TEAL), ('active', BORDER)],
+            expand=[('selected', (0, 0, 0, 0))],
+        )
+        st.configure('Inline.TButton', background=PANEL2, foreground=INK, padding=(12, 6), borderwidth=0)
+        st.map('Inline.TButton', background=[('active', '#364964')])
         st.configure('Treeview', background=PANEL, foreground=INK, fieldbackground=PANEL, borderwidth=0, rowheight=29)
         st.configure('Treeview.Heading', background=PANEL2, foreground=INK, relief='flat', padding=8)
         self.tree_stripe_even = PANEL
@@ -953,22 +992,19 @@ class Launcher(tk.Tk):
         self.map_tab = ttk.Frame(self.eraser_tabs)
         self.settings_tab = ttk.Frame(self.eraser_tabs)
         self.bot_tab = ttk.Frame(self.eraser_tabs)
-        self.balance_tab = ttk.Frame(self.eraser_tabs)
         self.lithium_tab = ttk.Frame(self.eraser_tabs)
         self.history_tab = ttk.Frame(self.eraser_tabs)
+        self.eraser_tabs.add(self.lithium_tab, text='  GAME RULES  ')
         self.eraser_tabs.add(self.map_tab, text='  MAP LIBRARY & QUEUE  ')
         self.eraser_tabs.add(self.settings_tab, text='  MATCH & SERVER  ')
         self.eraser_tabs.add(self.bot_tab, text='  BOTS  ')
-        self.eraser_tabs.add(self.balance_tab, text='  GAMEPLAY BALANCE  ')
-        self.eraser_tabs.add(self.lithium_tab, text='  LITHIUM  ')
         self.eraser_tabs.add(self.history_tab, text='  SESSION HISTORY  ')
         self.eraser_tabs.bind('<<NotebookTabChanged>>', self._on_eraser_tab_changed)
         self._mode_notebooks['eraser'] = self.eraser_tabs
         self._map_layout()
         self._settings_layout()
         self._bots_layout()
-        self._balance_layout()
-        build_lithium_page(self, self.lithium_tab)
+        build_lithium_page(self, self.lithium_tab, game_rules=True)
         self._history_layout()
 
     def _build_pocketbot_mode(self):
@@ -993,7 +1029,7 @@ class Launcher(tk.Tk):
         self.pocketbot_tab.mod_var.set('pocketbot')
         self.pocketbot_tab.mod_var.trace_add('write', lambda *_: self._sync_gear_summaries())
         coop_lithium = ttk.Frame(pb_tabs)
-        pb_tabs.add(coop_lithium, text='  LITHIUM  ')
+        pb_tabs.add(coop_lithium, text='  GAME RULES  ')
         build_lithium_page(self, coop_lithium)
 
     def _build_challenge_mode(self):
@@ -1075,7 +1111,7 @@ class Launcher(tk.Tk):
         outer = ttk.Frame(page)
         outer.pack(fill='both', expand=True, padx=8, pady=8)
         panel = self._panel(
-            outer, 'General',
+            outer, '',
             'Campaign Coop, Arena, and Challenges share this game executable and the pocketbot folder beside it.')
         panel.pack(fill='x')
         row = ttk.Frame(panel, style='Panel.TFrame')
@@ -1166,8 +1202,12 @@ class Launcher(tk.Tk):
 
     def _panel(self, parent, title, subtitle):
         outer = ttk.Frame(parent, style='Panel.TFrame')
-        tk.Label(outer, text=title, bg=PANEL, fg=INK, font=('Segoe UI Semibold', 13)).pack(anchor='w', padx=14, pady=(12, 3))
-        tk.Label(outer, text=subtitle, bg=PANEL, fg=MUTED, font=('Segoe UI', 9)).pack(anchor='w', padx=14, pady=(0, 10))
+        if title:
+            tk.Label(outer, text=title, bg=PANEL, fg=INK, font=('Segoe UI Semibold', 13)).pack(
+                anchor='w', padx=14, pady=(12, 3))
+        if subtitle:
+            tk.Label(outer, text=subtitle, bg=PANEL, fg=MUTED, font=('Segoe UI', 9)).pack(
+                anchor='w', padx=14, pady=(12 if not title else 0, 10))
         return outer
 
     def _map_layout(self):
@@ -1339,9 +1379,55 @@ class Launcher(tk.Tk):
         self.notes.pack(fill='x', padx=14)
         ttk.Button(right, text='Save map notes', command=self.save_detail).pack(anchor='e', padx=14, pady=6)
 
+    def _fill_game_rules(self, parent):
+        """Arena match rules. Shown as the first page of the Game Rules tab."""
+        rules = ttk.Frame(parent, style='Panel.TFrame')
+        rules.grid(row=0, column=0, sticky='nsew', padx=(0, 12), pady=(8, 8))
+        self._toggle_row(rules, 'Game type', 'game_type', (
+            'Free-for-all deathmatch',
+            'Capture the Flag',
+            'Freeze tag',
+        ))
+        self._game_type_help = tk.Label(
+            rules, text='', bg=PANEL, fg=MUTED, justify='left', wraplength=640)
+        self._game_type_help.pack(anchor='w', padx=15, pady=(0, 12))
+        self._field(rules, 'Time limit (minutes, 0 = none)', 'timelimit')
+        self._field(rules, 'Frag limit (0 = none)', 'fraglimit')
+        self._rules_limit_anchor = tk.Frame(rules, bg=PANEL)
+        self._rules_limit_anchor.pack(fill='x')
+        self._freeze_rounds_box = tk.Frame(rules, bg=PANEL)
+        self._field(self._freeze_rounds_box, 'Freeze tag rounds', 'freeze_rounds')
+        self._ctf_limit_box = tk.Frame(rules, bg=PANEL)
+        self._field(self._ctf_limit_box, 'CTF score limit (ctffraglimit)', 'ctffraglimit')
+        self.vars['game_type'].trace_add('write', self._sync_game_type_rules)
+        self._sync_game_type_rules()
+        self._field(rules, 'DM flags (integer bit mask)', 'dmflags')
+
+    def _sync_game_type_rules(self, *_args):
+        """Show freeze rounds and the CTF score only for those game types."""
+        kind = str(self.vars['game_type'].get())
+        help_text = {
+            'Free-for-all deathmatch': 'Everyone fights everyone.',
+            'Capture the Flag': 'Two teams. Maps should contain both flag entities.',
+            'Freeze tag': (
+                'Two teams on a deathmatch map. Downed players stay frozen until a teammate touches them. '
+                'Friendly fire is off.'
+            ),
+        }.get(kind, 'Everyone fights everyone.')
+        if hasattr(self, '_game_type_help'):
+            self._game_type_help.configure(text=help_text)
+        anchor = self._rules_limit_anchor
+        if kind == 'Freeze tag':
+            self._freeze_rounds_box.pack(fill='x', before=anchor)
+        else:
+            self._freeze_rounds_box.pack_forget()
+        if kind == 'Capture the Flag':
+            self._ctf_limit_box.pack(fill='x', before=anchor)
+        else:
+            self._ctf_limit_box.pack_forget()
+
     def _settings_layout(self):
-        # Scroll the entire Match & Server tab; otherwise the new weapon-mode
-        # controls would push frag/time limits below the bottom of the window.
+        # Server options. Match rules are on Game Rules. Bot options are on Bots.
         canvas = tk.Canvas(self.settings_tab, bg=BG, borderwidth=0, highlightthickness=0)
         ybar = ttk.Scrollbar(self.settings_tab, orient='vertical', command=canvas.yview)
         canvas.configure(yscrollcommand=ybar.set)
@@ -1354,71 +1440,31 @@ class Launcher(tk.Tk):
         canvas.bind('<Enter>', lambda _e: canvas.bind_all('<MouseWheel>',
                       lambda ev: canvas.yview_scroll(-int(ev.delta / 120), 'units')))
         canvas.bind('<Leave>', lambda _e: canvas.unbind_all('<MouseWheel>'))
-        for i in range(3): scroll.columnconfigure(i, weight=1)
-        groups = []
-        for i, (title, desc) in enumerate([
-            ('Server', 'Local listen or public dedicated'),
-            ('Game rules', 'Time, score, players and flags'),
-            ('Bots', 'Standard Eraser-family console options')]):
-            g = self._panel(scroll, title, desc)
-            g.grid(row=0, column=i, sticky='nsew', padx=(0, 14) if i<2 else 0)
-            groups.append(g)
-        server, rules, bots = groups
-        self._field(server, 'Play mode', 'mode', ['Local / LAN','Public dedicated'])
+        scroll.columnconfigure(0, weight=1)
+        server = ttk.Frame(scroll, style='Panel.TFrame')
+        server.grid(row=0, column=0, sticky='nsew', padx=0, pady=(8, 0))
+        self._field(server, 'Server', 'mode', ['Local / LAN','Public dedicated'])
         self._field(server, 'Server name', 'hostname')
         self._field(server, 'UDP server port', 'port')
-        self._check(server, 'In-game favorite hotkey (experimental)', 'favorite_hotkey')
-        self._field(server, 'Favorite key', 'favorite_key', ['F8','F9','F10','F11','F12'])
+        self._field(server, 'Max clients', 'maxclients')
+        self._field(server, 'Reserved for humans', 'bot_free_clients')
+        favorite = tk.Frame(server, bg=PANEL)
+        favorite.pack(anchor='w', padx=15, pady=(12, 4))
+        self.vars['favorite_hotkey'] = tk.IntVar()
+        ttk.Checkbutton(favorite, variable=self.vars['favorite_hotkey'],
+                        style='Panel.TCheckbutton').pack(side='left')
+        tk.Label(favorite, text='Press', bg=PANEL, fg=INK).pack(side='left', padx=(6, 6))
+        self.vars['favorite_key'] = tk.StringVar()
+        ttk.Combobox(
+            favorite, textvariable=self.vars['favorite_key'],
+            values=['F8', 'F9', 'F10', 'F11', 'F12'], state='readonly', width=5,
+        ).pack(side='left')
+        tk.Label(favorite, text='to favorite a map during gameplay', bg=PANEL, fg=INK).pack(
+            side='left', padx=(6, 0))
         tk.Label(server, text='Public hosting may require UDP port forwarding,\na compatible engine, and firewall configuration.',
-                 bg=PANEL, fg=MUTED, justify='left', wraplength=320).pack(anchor='w', padx=15, pady=15)
-        self._field(rules, 'Game type', 'game_type',
-                    ['Automatic / mod default','Free-for-all deathmatch','Capture the Flag'])
-        self.weapon_mode_field = self._field(rules, 'Weapon rules', 'weapon_mode',
-                    ['Normal arsenal','One-gun challenge'])
-        self.weapon_mode_field.bind('<<ComboboxSelected>>', self._on_weapon_mode_changed)
-        tk.Label(rules, text='One-gun temporarily overrides your normal starting kit and map pickups.',
-                 bg=PANEL, fg=MUTED, justify='left', wraplength=320).pack(anchor='w', padx=15, pady=(0,8))
-        tk.Label(rules, text='One-gun weapon', bg=PANEL, fg=MUTED, font=('Segoe UI',9)).pack(anchor='w', padx=15, pady=(4,3))
-        self.onegun_display = tk.StringVar()
-        self.vars['onegun_weapon'] = tk.StringVar()
-        self.onegun_choice = ttk.Combobox(rules, state='readonly', textvariable=self.onegun_display,
-                    values=[f'{c}: {name}' for c,name in START_WEAPONS if c != '0'])
-        self.onegun_choice.pack(fill='x', padx=15, pady=(0,5))
-        self.onegun_choice.bind('<<ComboboxSelected>>', self._on_onegun_weapon_changed)
-        self.onegun_hint = tk.Label(rules, text='Experimental on classic 0.47b; not verified for the 0.48 adaptation.',
-                   bg=PANEL, fg=YELLOW, justify='left', wraplength=320)
-        self.onegun_hint.pack(anchor='w', padx=15, pady=(0,8))
-        tk.Label(rules, text='Automatic preserves mod behavior. Explicit modes set ctf on/off. '
-                 'CTF maps should contain both flag entities; mixed rotations may be unsuitable.',
-                 bg=PANEL, fg=MUTED, justify='left', wraplength=320).pack(anchor='w', padx=15, pady=(0,12))
-        self._field(rules, 'Maximum clients', 'maxclients')
-        self._field(rules, 'Time limit (minutes, 0 = none)', 'timelimit')
-        self._field(rules, 'Frag limit (0 = none)', 'fraglimit')
-        self._field(rules, 'CTF score limit (ctffraglimit)', 'ctffraglimit')
-        self._field(rules, 'DM flags (integer bit mask)', 'dmflags')
-        self._check(rules, 'Legacy teamplay (automatic mode only)', 'teamplay')
-        self._check(rules, 'Enable runes', 'use_runes')
-        self.bot_density_entry = self._field(bots, 'Bot density', 'bot_density')
-        tk.Label(bots, text='Multiplies each map\'s default bot count. 1 keeps that number. '
-                 '1.5 means half again as many bots, and 0.5 means half as many.',
-                 bg=PANEL, fg=MUTED, justify='left', wraplength=310).pack(anchor='w', padx=15, pady=(0, 4))
-        self._check(bots, 'Specify number of bots', 'specify_bot_num')
-        self.vars['specify_bot_num'].trace_add('write', lambda *_: self._sync_map_bots())
-        self.bot_num_entry = self._field(bots, 'Number of bots', 'bot_num')
-        tk.Label(bots, text='When checked, every map uses this number. '
-                 'When unchecked, a map that has not been scored yet still uses it. '
-                 'In a route-building map, 1 hops between spawn pads, 2 pauses the auto-hop, 3 shows the node network, and 0 starts the match early.',
-                 bg=PANEL, fg=MUTED, justify='left', wraplength=310).pack(anchor='w', padx=15, pady=(0, 8))
-        self._field(bots, 'Bot skill (0–3)', 'skill', ['0','1','2','3'])
-        tk.Label(bots, text='Global difficulty modifies each bot’s personality. Auto-skill changes difficulty based on human kills/deaths.',
-                 bg=PANEL, fg=MUTED, justify='left', wraplength=310).pack(anchor='w', padx=15, pady=(1,8))
-        self._field(bots, 'Reserved human slots', 'bot_free_clients')
-        self._check(bots, 'Automatic bot skill adjustment', 'bot_auto_skill')
-        self._check(bots, 'Bot chat', 'bot_chat')
-        self._check(bots, 'Dynamic route learning', 'bot_calc_nodes')
-        self._check(bots, 'Allow client bot commands', 'bot_allow_client_commands')
+                 bg=PANEL, fg=MUTED, justify='left', wraplength=640).pack(anchor='w', padx=15, pady=15)
         footer = ttk.Frame(scroll)
-        footer.grid(row=1, column=0, columnspan=3, sticky='ew', pady=18)
+        footer.grid(row=1, column=0, sticky='ew', pady=18)
         tk.Label(footer, text='Settings are saved locally. Launch creates eu_launcher.cfg in the mod directory. Original configs remain untouched.',
                  bg=BG, fg=MUTED).pack(side='left')
         ttk.Button(footer, text='Save settings', command=self.save_settings).pack(side='right')
@@ -1943,12 +1989,98 @@ class Launcher(tk.Tk):
         self.match_scope_var.set(SCOPE_BY_MODEL)
         self._persist_match(refresh=True)
 
+    def _fill_bot_settings(self, parent):
+        """Count, skill, and route options. First page of the Bots tab."""
+        bots = ttk.Frame(parent, style='Panel.TFrame')
+        bots.pack(fill='both', expand=True, padx=(0, 12), pady=(8, 8))
+        self.vars['specify_bot_num'] = tk.IntVar(value=0)
+        tk.Label(bots, text='NUMBER OF BOTS', bg=PANEL, fg=MUTED, font=('Segoe UI', 9)).pack(
+            anchor='w', padx=15, pady=(14, 3))
+        row = tk.Frame(bots, bg=PANEL)
+        row.pack(anchor='w', padx=15, pady=(0, 3))
+        self.bot_count_buttons = {}
+        for index, (value, label) in enumerate((
+            (0, 'Use map default'),
+            (1, 'Specify bot number'),
+        )):
+            btn = ttk.Button(row, text=label, style='Choice.TButton',
+                             command=lambda chosen=value: self.vars['specify_bot_num'].set(chosen))
+            btn.pack(side='left', padx=(0 if index == 0 else 6, 0))
+            self.bot_count_buttons[value] = btn
+        self.vars['specify_bot_num'].trace_add('write', lambda *_: self._sync_map_bots())
+
+        detail = tk.Frame(bots, bg=PANEL)
+        detail.pack(fill='x')
+        self._map_default_box = tk.Frame(detail, bg=PANEL)
+        tk.Label(
+            self._map_default_box,
+            text=('Estimated from the map\'s route file: the size of the map, the number of '
+                  'spawn points, and how dense the route nodes are. A map with no route score '
+                  'yet uses the number from Specify bot number.'),
+            bg=PANEL, fg=MUTED, justify='left', wraplength=640,
+        ).pack(anchor='w', padx=15, pady=(8, 4))
+        self.bot_density_entry = self._field(self._map_default_box, 'Bot density multiplier', 'bot_density')
+        tk.Label(self._map_default_box, text='Multiplies each map\'s default bot count. 1 keeps that number. '
+                 '1.5 means half again as many bots, and 0.5 means half as many.',
+                 bg=PANEL, fg=MUTED, justify='left', wraplength=640).pack(anchor='w', padx=15, pady=(0, 8))
+
+        self._specify_bot_box = tk.Frame(detail, bg=PANEL)
+        count = tk.Frame(self._specify_bot_box, bg=PANEL)
+        count.pack(anchor='w', padx=15, pady=(10, 3))
+        ttk.Button(count, text='−', width=3, command=lambda: self._step_bot_num(-1)).pack(side='left')
+        self.vars['bot_num'] = tk.StringVar()
+        self.bot_num_entry = ttk.Entry(count, textvariable=self.vars['bot_num'], width=6, justify='center')
+        self.bot_num_entry.pack(side='left', padx=6)
+        ttk.Button(count, text='+', width=3, command=lambda: self._step_bot_num(1)).pack(side='left')
+        tk.Label(
+            self._specify_bot_box,
+            text=('Every map uses this number. In a route-building map, 1 hops between spawn pads, '
+                  '2 pauses the auto-hop, 3 shows the node network, and 0 starts the match early.'),
+            bg=PANEL, fg=MUTED, justify='left', wraplength=640,
+        ).pack(anchor='w', padx=15, pady=(4, 8))
+        self._sync_map_bots()
+        self._field(bots, 'Deathmatch bot skill', 'skill', list(ARENA_SKILL_LABELS))
+        tk.Label(bots, text='How hard the Arena bots fight. Automatic adjustment moves this during the match from your kills and deaths.',
+                 bg=PANEL, fg=MUTED, justify='left', wraplength=640).pack(anchor='w', padx=15, pady=(1,8))
+        self._check(bots, 'Automatic bot skill adjustment', 'bot_auto_skill')
+        self._check(bots, 'Bot chat', 'bot_chat')
+        self._check(bots, 'Dynamic route learning', 'bot_calc_nodes')
+        self._check(bots, 'Allow client bot commands', 'bot_allow_client_commands')
+
     def _bots_layout(self):
-        outer = ttk.Frame(self.bot_tab)
+        body = ttk.Frame(self.bot_tab)
+        body.pack(fill='both', expand=True)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
+        rail = ttk.Frame(body, style='Panel.TFrame')
+        rail.grid(row=0, column=0, sticky='nsw', padx=(0, 12), pady=(8, 0))
+        pages = {}
+        buttons = {}
+
+        def show(key):
+            for name, page in pages.items():
+                if name == key:
+                    page.grid(row=0, column=1, sticky='nsew')
+                else:
+                    page.grid_forget()
+            for name, btn in buttons.items():
+                btn.configure(style='NavSelected.TButton' if name == key else 'Nav.TButton')
+
+        for index, (key, label) in enumerate((('bots', 'Bots'), ('roster', 'Roster'))):
+            btn = ttk.Button(rail, text=label, style='Nav.TButton',
+                             command=lambda k=key: show(k))
+            btn.pack(fill='x', padx=8, pady=(14, 3) if index == 0 else 3)
+            buttons[key] = btn
+            pages[key] = ttk.Frame(body)
+        self._fill_bot_settings(pages['bots'])
+        outer = ttk.Frame(pages['roster'])
         outer.pack(fill='both', expand=True, padx=8, pady=8)
         head = ttk.Frame(outer)
         head.pack(fill='x', padx=8, pady=(5, 8))
-        tk.Label(head, text='BOTS', bg=BG, fg=TEAL, font=('Segoe UI Semibold', 18)).pack(side='left')
+        tk.Label(head, text='Arena Roster', bg=BG, fg=TEAL,
+                 font=('Segoe UI Semibold', 18)).pack(anchor='w')
+        tk.Label(head, text='This is the pool bots are chosen from for the match.',
+                 bg=BG, fg=MUTED).pack(anchor='w', pady=(2, 0))
         self.match_scope_var = tk.StringVar(value=SCOPE_BY_MODEL)
         self.match_include_ctf = tk.IntVar(value=0)
         self.match_panel = BotSelectionPanel(
@@ -1971,20 +2103,15 @@ class Launcher(tk.Tk):
             on_select_all_bots=lambda: self._match_set_enabled(True),
             on_unselect_all_bots=lambda: self._match_set_enabled(False),
             on_roster_changed=self._on_match_roster_changed,
-            hint=('Same *_bots.cfg files as PocketBot squad companions. '
-                  'Checked bots are who play, and the checks are stored in that file. '
-                  'Select all on the models and skins, then Save as, to keep that pool. '
-                  'Number of bots is under Match & Server.'),
         )
         self.match_panel.begin_loading('Loading skins…')
         self.match_panel.pack(fill='both', expand=True, padx=8, pady=(0, 8))
+        show('bots')
 
     def _game_settings_layout(self):
         """Client options kept separate from match-wide and bot settings."""
         outer = ttk.Frame(self.game_tab)
         outer.pack(fill='both', expand=True, padx=22, pady=16)
-        tk.Label(outer, text='GAME / PLAYER SETTINGS', bg=BG, fg=TEAL,
-                 font=('Segoe UI Semibold', 18)).pack(anchor='w', pady=(0, 5))
         tk.Label(outer, text='Your personal Quake II preferences. Leave optional fields blank to keep the game\'s existing values.',
                  bg=BG, fg=MUTED).pack(anchor='w', pady=(0, 16))
         row = ttk.Frame(outer)
@@ -2044,15 +2171,60 @@ class Launcher(tk.Tk):
         editor.insert('1.0', '\n'.join(lines) + '\n')
         editor.configure(state='disabled')
 
+    def _choice_buttons(self, row, key, options, on_choose=None):
+        """Horizontal single-choice buttons. The stored value stays the option text."""
+        var = self.vars.get(key)
+        if not isinstance(var, tk.StringVar):
+            var = tk.StringVar()
+            self.vars[key] = var
+        buttons = {}
+
+        def sync(*_args):
+            current = var.get()
+            for value, btn in buttons.items():
+                btn.configure(style='ChoiceSelected.TButton' if value == current else 'Choice.TButton')
+
+        for index, value in enumerate(options):
+            def pick(chosen=value, _notify=on_choose):
+                var.set(chosen)
+                if _notify is not None:
+                    _notify()
+
+            btn = ttk.Button(row, text=value, style='Choice.TButton', command=pick)
+            btn.pack(side='left', fill='x', expand=True, padx=(0 if index == 0 else 6, 0))
+            buttons[value] = btn
+        var.trace_add('write', sync)
+        sync()
+        return buttons
+
+    def _toggle_row(self, panel, label, key, options):
+        """Labeled choice row. The stored value stays the option text."""
+        tk.Label(panel, text=label.upper(), bg=PANEL, fg=MUTED, font=('Segoe UI', 9)).pack(
+            anchor='w', padx=15, pady=(10, 3))
+        row = tk.Frame(panel, bg=PANEL)
+        row.pack(fill='x', padx=15, pady=(0, 3))
+        buttons = self._choice_buttons(row, key, options)
+        if key == 'game_type':
+            self.game_type_row = row
+            self.game_type_buttons = buttons
+        return row
+
     def _field(self, panel, label, key, options=None):
         var = tk.StringVar()
         self.vars[key] = var
         tk.Label(panel, text=label.upper(), bg=PANEL, fg=MUTED, font=('Segoe UI', 9)).pack(anchor='w', padx=15, pady=(10, 3))
         if options:
-            w = ttk.Combobox(panel, textvariable=var, values=options, state='readonly')
+            longest = max((len(str(item)) for item in options), default=8)
+            w = ttk.Combobox(panel, textvariable=var, values=options, state='readonly',
+                             width=max(6, min(longest + 1, 36)))
         else:
-            w = ttk.Entry(panel, textvariable=var)
-        w.pack(fill='x', padx=15, pady=(0, 3))
+            numeric = key in {
+                'timelimit', 'fraglimit', 'freeze_rounds', 'ctffraglimit', 'dmflags',
+                'port', 'maxclients', 'bot_density', 'bot_free_clients', 'bot_num',
+                'skill', 'game_fov', 'game_fps', 'game_sensitivity',
+            }
+            w = ttk.Entry(panel, textvariable=var, width=10 if numeric else 32)
+        w.pack(anchor='w', padx=15, pady=(0, 3))
         return w
 
     def _check(self, panel, label, key):
@@ -2060,118 +2232,41 @@ class Launcher(tk.Tk):
         self.vars[key] = var
         ttk.Checkbutton(panel, text=label, variable=var, style='Panel.TCheckbutton').pack(anchor='w', padx=15, pady=8)
 
-    def _balance_layout(self):
-        """Game balance editor: only source-confirmed settings are written as cvars."""
-        shell = ttk.Frame(self.balance_tab)
-        shell.pack(fill='both', expand=True, padx=18, pady=8)
+    def _balance_layout(self, parent):
+        """Weapon balance editor. Arena shows this under Game Rules."""
+        self.balance_tab = parent
+        shell = ttk.Frame(parent)
+        shell.pack(fill='both', expand=True, padx=8, pady=8)
+        self._fill_weapon_rules(shell)
 
-        top = self._panel(shell, 'GAMEPLAY / BALANCE LAB',
-                          'Configure loadouts, weapon strength, map pickups, and spawn safety.')
-        top.pack(fill='x', pady=(0, 10))
-        controls = ttk.Frame(top, style='Panel.TFrame')
-        controls.pack(fill='x', padx=14, pady=(2, 12))
-        self._check(controls, 'Enable custom gameplay settings (off = let the mod use its own settings)', 'balance_enabled')
-        tk.Label(controls, text='Off skips the weapon, loadout, damage, health and respawn settings below. '
-                 'It does not undo values the game may have already loaded. Restart Quake II to compare.',
-                 bg=PANEL, fg=MUTED, font=('Segoe UI',9), justify='left',
-                 wraplength=1180).pack(anchor='w', padx=15, pady=(0, 5))
-        actions = ttk.Frame(controls, style='Panel.TFrame')
-        actions.pack(fill='x', padx=15, pady=(3, 0))
-        ttk.Button(actions, text='★  My balanced starters', style='Accent.TButton',
-                   command=self._apply_balanced_starters).pack(side='left', padx=(0, 8))
-        ttk.Button(actions, text='Repair weapon roster', command=self._restore_safe_weapons).pack(side='left', padx=(0, 8))
-        ttk.Button(actions, text='Reset balance to 0.48 reference', command=self._restore_balance_defaults).pack(side='left', padx=(0, 8))
-        ttk.Button(actions, text='Preview generated config', command=self._preview_balance_cfg).pack(side='left')
-        self.balance_notice = tk.Label(controls,
-            text='Presets: My balanced starters = your shotgun + machinegun balance; Repair roster = restore both guns and all map pickups only; '
-                 'Reset balance to 0.48 reference = restores known loadout/damage references, but keeps your timers. '
-                 'Shotgun rate and HP decay are experimental.',
-            bg=PANEL, fg=YELLOW, font=('Segoe UI', 9), anchor='w', justify='left', wraplength=1190)
-        self.balance_notice.pack(fill='x', padx=15, pady=(12, 0))
+        self._arsenal_custom = ttk.Frame(shell)
 
-        footer = ttk.Frame(shell)
+        footer = ttk.Frame(self._arsenal_custom)
         footer.pack(side='bottom', fill='x', pady=(8, 4))
         ttk.Label(footer, text='Only enabled, source-supported settings are exported. '
                   'Backups are made before replacing a changed launcher config.', style='Muted.TLabel').pack(side='left')
         ttk.Label(footer, text='Saved on launch and exit', style='Muted.TLabel').pack(side='right')
 
-        self.balance_tabs = ttk.Notebook(shell)
+        self.balance_tabs = ttk.Notebook(self._arsenal_custom, style='Balance.TNotebook')
         self.balance_tabs.pack(fill='both', expand=True)
+        actions = ttk.Frame(self._arsenal_custom)
+        self._save_preset_button = ttk.Button(
+            actions, text='Save preset', style='Inline.TButton', command=self._save_balance_preset)
+        self._save_preset_button.pack(side='left', padx=(0, 8))
+        self._load_preset_button = ttk.Button(
+            actions, text='Load preset', style='Inline.TButton', command=self._load_balance_preset_menu)
+        self._load_preset_button.pack(side='left')
+        actions.place(in_=self.balance_tabs, relx=1.0, x=-10, y=8, anchor='ne')
         weapon_tab = ttk.Frame(self.balance_tabs)
         self.balance_tabs.add(weapon_tab, text=' WEAPON ROSTER ')
         self._weapon_roster(weapon_tab)
-        categories = [
-            ('Starting equipment', ' START AMMO '),
-            ('Health & spawn safety', ' HEALTH & SAFETY '),
-        ]
-        for group_name, title in categories:
-            frame = ttk.Frame(self.balance_tabs)
-            self.balance_tabs.add(frame, text=title)
-            content_host = self._balance_scrollhost(frame)
-            panel = self._panel(content_host, group_name, 'Source-verified gameplay settings from Eraser Ultra')
-            panel.pack(fill='x', expand=False, padx=5, pady=9)
-            region = ttk.Frame(panel, style='Panel.TFrame')
-            region.pack(fill='both', expand=True, padx=16, pady=(4, 20))
-            region.columnconfigure(0, weight=1)
-            region.columnconfigure(1, weight=1)
-            region.rowconfigure(0, weight=1)
-            inner = []
-            for ci in range(2):
-                column = ttk.Frame(region, style='Panel.TFrame')
-                column.grid(row=0, column=ci, sticky='new', padx=(0, 25) if ci == 0 else (15, 0))
-                inner.append(column)
-            specs = [s for s in SPECS if s.group == group_name and not (group_name == 'Starting equipment' and s.name.startswith('sk_start_') and s.name not in ('sk_start_bullets','sk_start_shells','sk_start_health','sk_start_armor'))
-                     and not (group_name == 'Weapon damage' and s.name not in ('sk_shotgun_count','sk_bot_shotgun_count'))]
-            column_break = (len(specs) + 1) // 2
-            for index, spec in enumerate(specs):
-                self._balance_setting_row(inner[index // column_break], spec)
-
-        timers = ttk.Frame(self.balance_tabs)
-        self.balance_tabs.add(timers, text=' RESPAWN TIMERS ')
-        timers_host = self._balance_scrollhost(timers)
-        timer_panel = self._panel(timers_host, 'WEAPON & ITEM RESPAWN',
-            'Customize respawn timing without changing individual Quake II item rules unless you want to.')
-        timer_panel.pack(fill='x', padx=5, pady=9)
-        timing_grid = ttk.Frame(timer_panel, style='Panel.TFrame')
-        timing_grid.pack(fill='x', padx=15, pady=(8, 8))
-        weapon_box = ttk.Frame(timing_grid, style='Panel.TFrame')
-        weapon_box.pack(side='left', fill='both', expand=True, padx=(6,20), anchor='n')
-        tk.Label(weapon_box, text='WEAPON PICKUPS', bg=PANEL, fg=TEAL,
-                 font=('Segoe UI Semibold',10)).pack(anchor='w')
-        self.vars['respawn_weapon_seconds'] = tk.StringVar()
-        weapon_entry = ttk.Entry(weapon_box, textvariable=self.vars['respawn_weapon_seconds'], width=12)
-        weapon_entry.pack(anchor='w', pady=(8,6))
-        weapon_entry.bind('<KeyRelease>', lambda _e:self._enable_balance())
-        tk.Label(weapon_box,text='seconds  ·  Quake II default: 30 seconds',
-                 bg=PANEL,fg=MUTED,font=('Segoe UI',9)).pack(anchor='w',pady=(0,8))
-        item_box = ttk.Frame(timing_grid, style='Panel.TFrame')
-        item_box.pack(side='left', fill='both', expand=True, padx=(6,20), anchor='n')
-        tk.Label(item_box, text='OTHER ITEM PICKUPS', bg=PANEL, fg=TEAL,
-                 font=('Segoe UI Semibold',10)).pack(anchor='w')
-        self.vars['respawn_item_seconds'] = tk.StringVar()
-        self.item_respawn_entry = ttk.Entry(item_box,
-              textvariable=self.vars['respawn_item_seconds'],width=12)
-        self.item_respawn_entry.pack(anchor='w',pady=(8,6))
-        self.item_respawn_entry.bind('<KeyRelease>', lambda _e:self._enable_balance())
-        self.vars['respawn_item_use_defaults'] = tk.IntVar(value=1)
-        ttk.Checkbutton(item_box,text='Use Quake II defaults (different timings per item)',
-             variable=self.vars['respawn_item_use_defaults'],style='Panel.TCheckbutton',
-             command=self._toggle_item_respawn_defaults).pack(anchor='w',pady=(4,8))
-        self.item_respawn_explain = tk.Label(item_box,
-             text='When selected, no global item timer is sent to the game.',
-             bg=PANEL,fg=MUTED,font=('Segoe UI',9),justify='left',wraplength=480)
-        self.item_respawn_explain.pack(anchor='w',pady=(0,8))
-        for category in ('weapon','item'):
-            # Retain legacy keys for backward-compatible data and core export.
-            self.vars[f'respawn_{category}_enabled'] = tk.IntVar(value=1)
-            self.vars[f'respawn_{category}_cvar'] = tk.StringVar(value=f'{category}_respawn')
-        self.vars['respawn_imported_from'] = tk.StringVar()
-        tk.Label(timer_panel,text='Weapon respawn uses one timer for weapon pickups. '
-                 'Quake II has different respawn delays for health, armor, ammo and powerups. '
-                 'Uncheck the item-defaults box to replace those with one custom item timer. '
-                 'Custom gameplay settings must be enabled above for either value to apply.',
-                 bg=PANEL,fg=MUTED,font=('Segoe UI',9),justify='left',wraplength=1040
-        ).pack(anchor='w',padx=20,pady=(2,15))
+        ammo = ttk.Frame(self.balance_tabs)
+        self.balance_tabs.add(ammo, text=' START AMMO ')
+        ammo_host = self._balance_scrollhost(ammo)
+        ammo_panel = self._panel(ammo_host, 'Starting equipment',
+                                  'Source-verified gameplay settings from Eraser Ultra')
+        ammo_panel.pack(fill='x', expand=False, padx=5, pady=9)
+        self._fill_spec_group(ammo_panel, 'Starting equipment')
 
         future = ttk.Frame(self.balance_tabs)
         self.balance_tabs.add(future, text=' EXPERIMENTAL GOALS ')
@@ -2211,6 +2306,89 @@ class Launcher(tk.Tk):
             key = BALANCE_KEY_PREFIX + spec.name
             if key not in self.vars:
                 self.vars[key] = tk.StringVar()
+        self._update_onegun_state()
+
+    def _fill_spec_group(self, parent, group_name: str) -> None:
+        """Two columns of balance fields for one SPECS group."""
+        specs = [s for s in SPECS if s.group == group_name and not (
+            group_name == 'Starting equipment' and s.name.startswith('sk_start_')
+            and s.name not in ('sk_start_bullets', 'sk_start_shells', 'sk_start_health', 'sk_start_armor')
+        ) and not (
+            group_name == 'Weapon damage'
+            and s.name not in ('sk_shotgun_count', 'sk_bot_shotgun_count')
+        )]
+        region = ttk.Frame(parent, style='Panel.TFrame')
+        region.pack(fill='both', expand=True, padx=16, pady=(4, 20))
+        region.columnconfigure(0, weight=1)
+        region.columnconfigure(1, weight=1)
+        region.rowconfigure(0, weight=1)
+        columns = []
+        for ci in range(2):
+            column = ttk.Frame(region, style='Panel.TFrame')
+            column.grid(row=0, column=ci, sticky='new', padx=(0, 25) if ci == 0 else (15, 0))
+            columns.append(column)
+        if not specs:
+            return
+        column_break = (len(specs) + 1) // 2
+        for index, spec in enumerate(specs):
+            self._balance_setting_row(columns[index // column_break], spec)
+
+    def _build_arena_match_rules(self, parent) -> None:
+        """Health and respawn, shown on Arena Game Rules → Other."""
+        self._build_health_safety(parent)
+        self._build_respawn_timers(parent)
+
+    def _build_health_safety(self, parent) -> None:
+        panel = self._panel(parent, 'Health & safety',
+                            'Spawn health, armor, and the safety shield.')
+        panel.pack(fill='x', pady=(0, 8))
+        self._health_safety_panel = panel
+        self._fill_spec_group(panel, 'Health & spawn safety')
+
+    def _build_respawn_timers(self, parent) -> None:
+        panel = self._panel(parent, 'Item respawn',
+                            'How fast weapon pickups and other item pickups return.')
+        panel.pack(fill='x', pady=(0, 8))
+        self._respawn_panel = panel
+        timing_grid = ttk.Frame(panel, style='Panel.TFrame')
+        timing_grid.pack(fill='x', padx=15, pady=(8, 8))
+        weapon_box = ttk.Frame(timing_grid, style='Panel.TFrame')
+        weapon_box.pack(side='left', fill='both', expand=True, padx=(6, 20), anchor='n')
+        tk.Label(weapon_box, text='WEAPON PICKUPS', bg=PANEL, fg=TEAL,
+                 font=('Segoe UI Semibold', 10)).pack(anchor='w')
+        self.vars['respawn_weapon_seconds'] = tk.StringVar()
+        weapon_entry = ttk.Entry(weapon_box, textvariable=self.vars['respawn_weapon_seconds'], width=12)
+        weapon_entry.pack(anchor='w', pady=(8, 6))
+        weapon_entry.bind('<KeyRelease>', lambda _e: self._enable_balance())
+        tk.Label(weapon_box, text='seconds  ·  Quake II default: 30 seconds',
+                 bg=PANEL, fg=MUTED, font=('Segoe UI', 9)).pack(anchor='w', pady=(0, 8))
+        item_box = ttk.Frame(timing_grid, style='Panel.TFrame')
+        item_box.pack(side='left', fill='both', expand=True, padx=(6, 20), anchor='n')
+        tk.Label(item_box, text='OTHER ITEM PICKUPS', bg=PANEL, fg=TEAL,
+                 font=('Segoe UI Semibold', 10)).pack(anchor='w')
+        self.vars['respawn_item_seconds'] = tk.StringVar()
+        self.item_respawn_entry = ttk.Entry(
+            item_box, textvariable=self.vars['respawn_item_seconds'], width=12)
+        self.item_respawn_entry.pack(anchor='w', pady=(8, 6))
+        self.item_respawn_entry.bind('<KeyRelease>', lambda _e: self._enable_balance())
+        self.vars['respawn_item_use_defaults'] = tk.IntVar(value=1)
+        ttk.Checkbutton(item_box, text='Use Quake II defaults (different timings per item)',
+                        variable=self.vars['respawn_item_use_defaults'], style='Panel.TCheckbutton',
+                        command=self._toggle_item_respawn_defaults).pack(anchor='w', pady=(4, 8))
+        self.item_respawn_explain = tk.Label(
+            item_box, text='When selected, no global item timer is sent to the game.',
+            bg=PANEL, fg=MUTED, font=('Segoe UI', 9), justify='left', wraplength=480)
+        self.item_respawn_explain.pack(anchor='w', pady=(0, 8))
+        for category in ('weapon', 'item'):
+            # Retain legacy keys for backward-compatible data and core export.
+            self.vars[f'respawn_{category}_enabled'] = tk.IntVar(value=1)
+            self.vars[f'respawn_{category}_cvar'] = tk.StringVar(value=f'{category}_respawn')
+        self.vars['respawn_imported_from'] = tk.StringVar()
+        tk.Label(panel, text='Weapon respawn uses one timer for weapon pickups. '
+                 'Quake II has different respawn delays for health, armor, ammo and powerups. '
+                 'Uncheck the item-defaults box to replace those with one custom item timer.',
+                 bg=PANEL, fg=MUTED, font=('Segoe UI', 9), justify='left', wraplength=1040
+                 ).pack(anchor='w', padx=20, pady=(2, 15))
 
     def _weapon_roster(self, parent):
         """Compact, striped weapon matrix with relative player/bot damage steppers."""
@@ -2220,8 +2398,7 @@ class Launcher(tk.Tk):
             'Tune weapon availability and loadouts. Buff / nerf amounts compare against Ultra 0.48; Q2 DM values are separate historical references.')
         panel.pack(fill='x', padx=5, pady=9)
         self.onegun_banner = tk.Label(panel,
-            text='ONE-GUN MODE ACTIVE — Normal weapon choices are temporarily inactive. '
-                 'Change the weapon under Match & Server Options → Game rules. Your selections are saved.',
+            text='Single-weapon is on. Pick the gun with the chooser above this roster. Your selections are saved.',
             bg='#5b411e', fg='#ffe4a1', font=('Segoe UI Semibold', 10),
             justify='left', wraplength=1100, padx=14, pady=12)
         grid = ttk.Frame(panel, style='Panel.TFrame')
@@ -2399,7 +2576,7 @@ class Launcher(tk.Tk):
 
     def _sync_bot_same_ui(self):
         classic = self.vars.get('balance_profile') and self.vars['balance_profile'].get() == PROFILE_CLASSIC
-        onegun = self.vars.get('weapon_mode') and self.vars['weapon_mode'].get() == 'One-gun challenge'
+        onegun = self.vars.get('weapon_mode') and is_single_weapon_mode(self.vars['weapon_mode'].get())
         for weapon, (same, details, checkbox) in self.bot_same_rows.items():
             bot_key = BOT_DAMAGE_PAIRS[weapon][1]
             supported = bot_key.startswith('sk_') or bool(classic)
@@ -2411,7 +2588,7 @@ class Launcher(tk.Tk):
 
     def _sync_single_extra_damage(self, use_game, field):
         restricted = (self.vars.get('weapon_mode') and
-                      self.vars['weapon_mode'].get() == 'One-gun challenge') or (
+                      is_single_weapon_mode(self.vars['weapon_mode'].get())) or (
                           self.vars.get('balance_profile') and
                           self.vars['balance_profile'].get() != PROFILE_CLASSIC)
         field.configure(state='disabled' if use_game.get() or restricted else 'normal')
@@ -2456,7 +2633,11 @@ class Launcher(tk.Tk):
         widget.pack(side='right', padx=(14, 0))
 
     def _enable_balance(self):
-        self.vars['balance_enabled'].set(1)
+        mode = self.vars.get('weapon_mode')
+        if mode is not None and str(mode.get()) == WEAPON_MODE_DEFAULT:
+            return
+        if 'balance_enabled' in self.vars:
+            self.vars['balance_enabled'].set(1)
 
     def _start_weapons_changed(self):
         self._enable_balance()
@@ -2524,22 +2705,153 @@ class Launcher(tk.Tk):
         self.vars['onegun_weapon'].set(self.onegun_display.get().split(':',1)[0])
         self.save_settings()
 
-    def _on_weapon_mode_changed(self, _event=None):
+    def _on_arsenal_mode(self, *_args):
+        self._apply_weapon_mode_gate()
         self._update_onegun_state()
-        self.save_settings()
+
+    def _apply_weapon_mode_gate(self):
+        """Default leaves custom weapon balance off. Customize turns it on."""
+        mode_var = self.vars.get('weapon_mode')
+        gate = self.vars.get('balance_enabled')
+        if mode_var is None or gate is None:
+            return
+        mode = str(mode_var.get())
+        if mode == WEAPON_MODE_DEFAULT:
+            gate.set(0)
+        elif mode == WEAPON_MODE_CUSTOM:
+            gate.set(1)
+
+    def _fill_weapon_rules(self, parent):
+        """Arsenal choice for the match. First block on Weapons Balance."""
+        if not isinstance(self.vars.get('balance_enabled'), tk.IntVar):
+            self.vars['balance_enabled'] = tk.IntVar(value=0)
+        rules = ttk.Frame(parent, style='Panel.TFrame')
+        rules.pack(fill='x', pady=(0, 10))
+        self._arsenal_panel = rules
+        tk.Label(rules, text='ARSENAL', bg=PANEL, fg=MUTED, font=('Segoe UI', 9)).pack(
+            anchor='w', padx=15, pady=(12, 3))
+        row = tk.Frame(rules, bg=PANEL)
+        row.pack(fill='x', padx=15, pady=(0, 3))
+        self.vars['instagib'] = tk.IntVar()
+        self._instagib_check = ttk.Checkbutton(
+            row, text='Instagib', variable=self.vars['instagib'], style='Panel.TCheckbutton')
+        self._instagib_check.pack(side='right', padx=(12, 0))
+        self.arsenal_buttons = self._choice_buttons(row, 'weapon_mode', (
+            WEAPON_MODE_DEFAULT, WEAPON_MODE_CUSTOM, WEAPON_MODE_SINGLE,
+        ), on_choose=self.save_settings)
+        self.vars['weapon_mode'].trace_add('write', self._on_arsenal_mode)
+        self._onegun_box = tk.Frame(rules, bg=PANEL)
+        tk.Label(self._onegun_box, text='WEAPON', bg=PANEL, fg=MUTED, font=('Segoe UI', 9)).pack(
+            anchor='w', padx=15, pady=(4, 3))
+        self.onegun_display = tk.StringVar()
+        self.vars['onegun_weapon'] = tk.StringVar()
+        onegun_values = [f'{c}: {name}' for c, name in START_WEAPONS if c != '0']
+        self.onegun_choice = ttk.Combobox(
+            self._onegun_box, state='readonly', textvariable=self.onegun_display, values=onegun_values,
+            width=max(12, min(max(len(item) for item in onegun_values) + 1, 36)))
+        self.onegun_choice.pack(anchor='w', padx=15, pady=(0, 5))
+        self.onegun_choice.bind('<<ComboboxSelected>>', self._on_onegun_weapon_changed)
+        tk.Label(self._onegun_box, text='This match uses only this weapon. Other map guns become this one.',
+                 bg=PANEL, fg=YELLOW, justify='left', wraplength=640).pack(anchor='w', padx=15, pady=(0, 8))
 
     def _update_onegun_state(self):
-        enabled = self.vars['weapon_mode'].get() == 'One-gun challenge'
-        self.onegun_choice.configure(state='readonly' if enabled else 'disabled')
+        mode = str(self.vars['weapon_mode'].get()) if self.vars.get('weapon_mode') else ''
+        single = is_single_weapon_mode(mode)
+        if hasattr(self, '_onegun_box'):
+            if single:
+                self._onegun_box.pack(fill='x', pady=(0, 8))
+            else:
+                self._onegun_box.pack_forget()
+        if hasattr(self, '_arsenal_custom'):
+            if mode == WEAPON_MODE_CUSTOM:
+                self._arsenal_custom.pack(fill='both', expand=True)
+            else:
+                self._arsenal_custom.pack_forget()
+        if not hasattr(self, 'weapon_roster_controls'):
+            return
         for control in self.weapon_roster_controls:
             classic_only = (control in self.weapon_roster_radios or control in self.classic_damage_entries) and self.vars['balance_profile'].get() != PROFILE_CLASSIC
-            control.configure(state='disabled' if enabled or classic_only else 'normal')
+            control.configure(state='disabled' if single or classic_only else 'normal')
         # Optional damage steppers are disabled by the roster_controls loop.
         self._sync_bot_same_ui()
-        if enabled:
-            self.onegun_banner.pack(fill='x', padx=22, pady=(8,5), before=self.weapon_roster_grid)
-        else:
+        if single and hasattr(self, 'onegun_banner'):
+            self.onegun_banner.pack(fill='x', padx=22, pady=(8, 5), before=self.weapon_roster_grid)
+        elif hasattr(self, 'onegun_banner'):
             self.onegun_banner.pack_forget()
+
+    def _balance_preset_snapshot(self) -> dict:
+        snapshot = {}
+        for key, var in self.vars.items():
+            if key.startswith(('balance_', 'respawn_', 'wish_', 'extra_damage_', 'bot_same_')) or key in {
+                'start_weapon', 'use_replacelist', 'replace_file',
+            }:
+                try:
+                    snapshot[key] = var.get()
+                except tk.TclError:
+                    pass
+        return snapshot
+
+    def _save_balance_preset(self):
+        name = simpledialog.askstring('Save preset', 'Name this arsenal preset:', parent=self)
+        if name is None:
+            return
+        name = name.strip()
+        if not name:
+            self.status('Preset name is empty.')
+            return
+        presets = [item for item in (self.lib.state.get('balance_presets') or []) if isinstance(item, dict)]
+        if any(str(item.get('name', '')).casefold() == name.casefold() for item in presets):
+            if not messagebox.askyesno('Replace preset', f'Replace the preset "{name}"?', parent=self):
+                return
+            presets = [item for item in presets if str(item.get('name', '')).casefold() != name.casefold()]
+        presets.append({'name': name, 'settings': self._balance_preset_snapshot()})
+        self.lib.state['balance_presets'] = presets
+        self.lib.save()
+        self.status(f'Saved arsenal preset {name}.')
+
+    def _apply_named_balance_preset(self, entry: dict):
+        settings = entry.get('settings') if isinstance(entry.get('settings'), dict) else {}
+        for key, value in settings.items():
+            var = self.vars.get(key)
+            if var is None:
+                continue
+            try:
+                var.set(value)
+            except (tk.TclError, TypeError, ValueError):
+                try:
+                    var.set(str(value))
+                except (tk.TclError, TypeError, ValueError):
+                    pass
+        self._apply_weapon_mode_gate()
+        self._refresh_item_respawn_state()
+        self._sync_start_weapon_ui()
+        self._sync_version_ui()
+        self._refresh_cvar_labels()
+        self._sync_bot_same_ui()
+        self.save_settings()
+        self.status(f'Loaded arsenal preset {entry.get("name")}.')
+
+    def _load_balance_preset_menu(self):
+        menu = tk.Menu(self, tearoff=0)
+        for label, command in (
+            ('My balanced starters', self._apply_balanced_starters),
+            ('Repair weapon roster', self._restore_safe_weapons),
+            ('Reset balance to 0.48 reference', self._restore_balance_defaults),
+        ):
+            menu.add_command(label=label, command=command)
+        saved = [item for item in (self.lib.state.get('balance_presets') or [])
+                 if isinstance(item, dict) and str(item.get('name') or '').strip()]
+        if saved:
+            menu.add_separator()
+            for entry in saved:
+                menu.add_command(
+                    label=str(entry.get('name')),
+                    command=lambda chosen=entry: self._apply_named_balance_preset(chosen),
+                )
+        try:
+            menu.tk_popup(self.winfo_pointerx(), self.winfo_pointery())
+        finally:
+            menu.grab_release()
 
     def _sync_onegun_ui(self):
         code=self.vars['onegun_weapon'].get()
@@ -2615,18 +2927,63 @@ class Launcher(tk.Tk):
         area.configure(state='disabled')
 
     def _history_layout(self):
-        outer = self._panel(self.history_tab, 'Previous launches', 'Maps observed in qconsole logs + manual history')
-        outer.pack(fill='both', expand=True, padx=3, pady=12)
-        columns = ('time','mode','maps','map_first')
-        self.history = ttk.Treeview(outer, columns=columns, show='headings')
-        for name, title, width in [('time','STARTED',235),('mode','MODE',170),('maps','QUEUE SIZE',120),('map_first','FIRST MAP',250)]:
+        shell = ttk.Frame(self.history_tab)
+        shell.pack(fill='both', expand=True, padx=12, pady=12)
+        tk.Label(
+            shell,
+            text='Each launch stores the full setup. Restore fills the launcher and leaves Quake II stopped, so you can change it before you play.',
+            bg=BG, fg=MUTED, justify='left', wraplength=980,
+        ).pack(anchor='w', pady=(0, 8))
+
+        launches = self._panel(
+            shell, 'Recent launches',
+            'The last 50 different setups. Launching the same setup again updates that row instead of adding another.')
+        launches.pack(fill='both', expand=True)
+        columns = ('used', 'times', 'game', 'maps', 'bots')
+        self.history = ttk.Treeview(launches, columns=columns, show='headings', selectmode='browse')
+        for name, title, width in (
+            ('used', 'LAST USED', 180),
+            ('times', 'TIMES', 70),
+            ('game', 'GAME', 160),
+            ('maps', 'MAP ROTATION', 280),
+            ('bots', 'BOTS', 120),
+        ):
             self.history.heading(name, text=title, anchor='w')
-            self.history.column(name, width=width)
+            self.history.column(name, width=width, anchor='w')
         self.history.tag_configure('even', background=PANEL)
         self.history.tag_configure('odd', background=PANEL2)
-        self.history.pack(fill='both', expand=True, padx=15, pady=15)
-        tk.Label(outer, text='Note: Play counts are based on detected server map-load messages or manual marking; not every engine emits the same messages.',
-                 fg=MUTED, bg=PANEL).pack(anchor='w', padx=15, pady=(0,15))
+        self.history.pack(fill='both', expand=True, padx=15, pady=(8, 8))
+        self.history.bind('<Double-1>', lambda _event: self._restore_selected_launch())
+        actions = ttk.Frame(launches, style='Panel.TFrame')
+        actions.pack(fill='x', padx=15, pady=(0, 12))
+        ttk.Button(actions, text='Restore setup', command=self._restore_selected_launch).pack(side='left', padx=(0, 8))
+        ttk.Button(actions, text='Save as preset', command=self._preset_from_selected_launch).pack(side='left')
+
+        tk.Label(
+            shell,
+            text='Presets stay after the 50-launch list moves on.',
+            bg=BG, fg=MUTED,
+        ).pack(anchor='w', pady=(12, 8))
+        presets = self._panel(shell, 'Saved presets', 'A named copy of a launch you want to keep.')
+        presets.pack(fill='both', expand=True, pady=(0, 4))
+        self.preset_tree = ttk.Treeview(
+            presets, columns=('saved', 'game', 'maps', 'bots'), show='headings', selectmode='browse')
+        for name, title, width in (
+            ('saved', 'SAVED', 180),
+            ('game', 'GAME', 160),
+            ('maps', 'MAP ROTATION', 280),
+            ('bots', 'BOTS', 120),
+        ):
+            self.preset_tree.heading(name, text=title, anchor='w')
+            self.preset_tree.column(name, width=width, anchor='w')
+        self.preset_tree.tag_configure('even', background=PANEL)
+        self.preset_tree.tag_configure('odd', background=PANEL2)
+        self.preset_tree.pack(fill='both', expand=True, padx=15, pady=(8, 8))
+        self.preset_tree.bind('<Double-1>', lambda _event: self._restore_selected_preset())
+        preset_actions = ttk.Frame(presets, style='Panel.TFrame')
+        preset_actions.pack(fill='x', padx=15, pady=(0, 12))
+        ttk.Button(preset_actions, text='Restore setup', command=self._restore_selected_preset).pack(side='left', padx=(0, 8))
+        ttk.Button(preset_actions, text='Delete preset', command=self._delete_selected_preset).pack(side='left')
 
     def status(self, text):
         self._plain_status = text
@@ -2684,8 +3041,20 @@ class Launcher(tk.Tk):
             elif key == 'respawn_item_use_defaults' and key not in user:
                 # A prior install with a stored custom time must keep that time.
                 var.set(0 if 'respawn_item_seconds' in user else 1)
+            elif key == 'game_type':
+                saved = user.get(key) or DEFAULTS['game_type']
+                if saved == 'Automatic / mod default':
+                    saved = 'Free-for-all deathmatch'
+                var.set(saved)
+            elif key == 'weapon_mode':
+                saved_mode = user.get(key) if key in user else ''
+                enabled = user.get('balance_enabled', DEFAULTS.get('balance_enabled', 0))
+                var.set(migrate_weapon_mode(saved_mode, enabled))
+            elif key == 'skill':
+                var.set(arena_skill_label(user.get(key, DEFAULTS.get(key, '1'))))
             else:
                 var.set(user.get(key, DEFAULTS.get(key, '')))
+        self._apply_weapon_mode_gate()
         # Optional reference steppers render 'Game' when the saved switch is on;
         # they don't have a disabled Entry field to synchronize.
         self._refresh_item_respawn_state()
@@ -2700,16 +3069,25 @@ class Launcher(tk.Tk):
         self._sync_bot_same_ui()
         self._sync_map_bots()
 
+    def _step_bot_num(self, delta: int) -> None:
+        try:
+            value = int(str(self.vars['bot_num'].get()).strip() or '0')
+        except (TypeError, ValueError):
+            value = 0
+        self.vars['bot_num'].set(str(max(0, min(64, value + delta))))
+
     def _sync_map_bots(self):
-        number = getattr(self, 'bot_num_entry', None)
-        density = getattr(self, 'bot_density_entry', None)
-        if number is None and density is None:
+        if not hasattr(self, 'bot_count_buttons'):
             return
         specify = str(self.vars['specify_bot_num'].get()).strip().lower() in ('1', 'true', 'yes')
-        if number is not None:
-            number.configure(state='normal' if specify else 'disabled')
-        if density is not None:
-            density.configure(state='disabled' if specify else 'normal')
+        for value, btn in self.bot_count_buttons.items():
+            btn.configure(style='ChoiceSelected.TButton' if bool(value) == specify else 'Choice.TButton')
+        if specify:
+            self._map_default_box.pack_forget()
+            self._specify_bot_box.pack(fill='x')
+        else:
+            self._specify_bot_box.pack_forget()
+            self._map_default_box.pack(fill='x')
 
     def _sync_start_weapon_ui(self):
         # Radio buttons share start_weapon directly; no second widget to sync.
@@ -3481,16 +3859,195 @@ class Launcher(tk.Tk):
         self.status(f'Marked {self.selected_map} as played.')
 
     def refresh_history(self):
+        if not hasattr(self, 'history'):
+            return
         self.history.delete(*self.history.get_children())
-        for index, s in enumerate(reversed(self.lib.state.get('sessions', [])[-150:])):
-            self.history.insert('', tk.END, values=(s.get('started',''),s.get('mode',''),s.get('queue_size',0),s.get('first_map','')), tags=('even' if index % 2 == 0 else 'odd',))
+        sessions = [item for item in (self.lib.state.get('sessions') or [])
+                    if isinstance(item, dict) and isinstance(item.get('snapshot'), dict)]
+        for index, entry in enumerate(sessions):
+            game, maps, bots = describe_snapshot(entry['snapshot'])
+            self.history.insert(
+                '', tk.END, iid=str(entry.get('fingerprint') or index),
+                values=(self._short_when(entry.get('last_used')), entry.get('launches', 1), game, maps, bots),
+                tags=('even' if index % 2 == 0 else 'odd',))
+        if not hasattr(self, 'preset_tree'):
+            return
+        self.preset_tree.delete(*self.preset_tree.get_children())
+        presets = [item for item in (self.lib.state.get('setup_presets') or [])
+                   if isinstance(item, dict) and isinstance(item.get('snapshot'), dict)]
+        for index, entry in enumerate(presets):
+            game, maps, bots = describe_snapshot(entry['snapshot'])
+            self.preset_tree.insert(
+                '', tk.END, iid=f'preset-{index}',
+                values=(self._short_when(entry.get('saved')), game, maps, bots),
+                tags=('even' if index % 2 == 0 else 'odd',))
+
+    @staticmethod
+    def _short_when(value) -> str:
+        return str(value or '').replace('T', ' ')[:16]
+
+    def _capture_setup(self) -> dict:
+        bots = {
+            'match_bots': [bot.to_record() for bot in getattr(self, 'match_bots', [])],
+            'match_model_bots': [bot.to_record() for bot in getattr(self, 'match_model_bots', [])],
+            'match_models': sorted(getattr(self, '_match_models', set()), key=str.casefold),
+            'match_skins': sorted(getattr(self, '_match_skins', set()), key=str.casefold),
+            'match_include_ctf': int(self.match_include_ctf.get()) if hasattr(self, 'match_include_ctf') else 0,
+            'match_scope': self.match_scope_var.get() if hasattr(self, 'match_scope_var') else '',
+        }
+        queue = [str(name) for name in (self.lib.state.get('queue') or [])]
+        return {'settings': self.get_settings(), 'queue': queue, 'bots': bots}
+
+    def _record_launch_setup(self) -> None:
+        self.lib.state['sessions'] = record_launch(
+            self.lib.state.get('sessions'), self._capture_setup(), now_iso())
+        self.lib.save()
+        self.refresh_history()
+
+    def _apply_setup(self, snapshot: dict) -> None:
+        settings = snapshot.get('settings') if isinstance(snapshot.get('settings'), dict) else {}
+        for key, value in settings.items():
+            var = self.vars.get(key)
+            if var is None:
+                continue
+            try:
+                var.set(value)
+            except (tk.TclError, TypeError, ValueError):
+                try:
+                    var.set(str(value))
+                except (tk.TclError, TypeError, ValueError):
+                    pass
+        if 'weapon_mode' in self.vars:
+            enabled = self.vars['balance_enabled'].get() if 'balance_enabled' in self.vars else 0
+            self.vars['weapon_mode'].set(migrate_weapon_mode(self.vars['weapon_mode'].get(), enabled))
+        self._apply_weapon_mode_gate()
+        self._refresh_item_respawn_state()
+        self._sync_start_weapon_ui()
+        self._sync_version_ui()
+        self._refresh_cvar_labels()
+        self._sync_onegun_ui()
+        self._sync_bot_same_ui()
+        self._sync_map_bots()
+        self._sync_game_type_rules()
+        queue = snapshot.get('queue') if isinstance(snapshot.get('queue'), list) else []
+        self.lib.state['queue'] = [str(name) for name in queue if str(name).strip()]
+        self._save_queue()
+        bots = snapshot.get('bots') if isinstance(snapshot.get('bots'), dict) else {}
+        self._match_refreshing = True
+        try:
+            if hasattr(self, 'match_scope_var'):
+                scope = str(bots.get('match_scope') or SCOPE_BY_MODEL)
+                choices = scope_choices(self.lib.state_path.parent, 'squad')
+                if choices and scope not in choices:
+                    scope = choices[0]
+                self.match_scope_var.set(scope)
+            if hasattr(self, 'match_include_ctf'):
+                try:
+                    self.match_include_ctf.set(int(bots.get('match_include_ctf') or 0))
+                except (TypeError, ValueError, tk.TclError):
+                    self.match_include_ctf.set(0)
+            self.match_bots = []
+            for entry in bots.get('match_bots') or []:
+                if isinstance(entry, dict):
+                    try:
+                        self.match_bots.append(Bot.from_record(entry))
+                    except (ValueError, TypeError, KeyError):
+                        pass
+            self.match_model_bots = []
+            for entry in bots.get('match_model_bots') or []:
+                if isinstance(entry, dict):
+                    try:
+                        self.match_model_bots.append(Bot.from_record(entry))
+                    except (ValueError, TypeError, KeyError):
+                        pass
+            self._match_models = {str(name) for name in (bots.get('match_models') or []) if str(name).strip()}
+            self._match_skins = {str(name) for name in (bots.get('match_skins') or []) if str(name).strip()}
+        finally:
+            self._match_refreshing = False
+        self._persist_match(refresh=True)
+        self._write_squad_preset()
+        self.save_settings()
+
+    def _selected_launch(self):
+        selected = self.history.selection()
+        if not selected:
+            return None
+        fingerprint = selected[0]
+        for entry in self.lib.state.get('sessions') or []:
+            if isinstance(entry, dict) and entry.get('fingerprint') == fingerprint:
+                return entry
+        return None
+
+    def _selected_preset(self):
+        selected = self.preset_tree.selection()
+        if not selected:
+            return None
+        try:
+            index = int(str(selected[0]).split('-', 1)[1])
+        except (IndexError, ValueError):
+            return None
+        presets = [item for item in (self.lib.state.get('setup_presets') or [])
+                   if isinstance(item, dict) and isinstance(item.get('snapshot'), dict)]
+        if 0 <= index < len(presets):
+            return presets[index]
+        return None
+
+    def _restore_selected_launch(self):
+        entry = self._selected_launch()
+        if entry is None:
+            self.status('Select a launch to restore.')
+            return
+        self._apply_setup(entry['snapshot'])
+        game, maps, bots = describe_snapshot(entry['snapshot'])
+        self.status(f'Restored {game}, {maps}, {bots}. Quake II was not started.')
+
+    def _restore_selected_preset(self):
+        entry = self._selected_preset()
+        if entry is None:
+            self.status('Select a preset to restore.')
+            return
+        self._apply_setup(entry['snapshot'])
+        self.status(f'Restored preset {entry.get("name")}. Quake II was not started.')
+
+    def _preset_from_selected_launch(self):
+        entry = self._selected_launch()
+        if entry is None:
+            self.status('Select a launch to save as a preset.')
+            return
+        name = simpledialog.askstring('Save as preset', 'Name this setup:', parent=self)
+        if name is None:
+            return
+        name = name.strip()
+        if not name:
+            self.status('Preset name is empty.')
+            return
+        existing = self.lib.state.get('setup_presets') or []
+        if any(isinstance(item, dict) and str(item.get('name', '')).casefold() == name.casefold() for item in existing):
+            if not messagebox.askyesno('Replace preset', f'Replace the preset "{name}"?', parent=self):
+                return
+        self.lib.state['setup_presets'] = save_setup_preset(existing, name, entry['snapshot'], now_iso())
+        self.lib.save()
+        self.refresh_history()
+        self.status(f'Saved preset {name}.')
+
+    def _delete_selected_preset(self):
+        entry = self._selected_preset()
+        if entry is None:
+            self.status('Select a preset to delete.')
+            return
+        name = str(entry.get('name') or '')
+        if not messagebox.askyesno('Delete preset', f'Delete the preset "{name}"?', parent=self):
+            return
+        self.lib.state['setup_presets'] = delete_setup_preset(self.lib.state.get('setup_presets'), name)
+        self.lib.save()
+        self.refresh_history()
+        self.status(f'Deleted preset {name}.')
 
     def launch(self):
         self.save_detail(silent=True)
         self.save_settings()
         settings = self.get_settings()
-        if (str(settings.get('balance_enabled','0')) in ('1','True','true')
-                and settings.get('weapon_mode', 'Normal arsenal') != 'One-gun challenge'):
+        if custom_balance_enabled(settings) and not is_single_weapon_mode(settings.get('weapon_mode')):
             try:
                 selected = resolved_start_weapon(settings)
             except ValueError as exc:
@@ -3543,7 +4100,7 @@ class Launcher(tk.Tk):
             messagebox.showwarning('Missing maps','Your queue contains a map not found in this game installation. Scan the maps and remove unavailable entries.'); return
         if self.process and self.process.poll() is None:
             messagebox.showinfo('Already running','A previously launched game process is still running.'); return
-        game_type = settings.get('game_type', 'Automatic / mod default')
+        game_type = settings.get('game_type', 'Free-for-all deathmatch')
         incompatible = [name for name in q if not compatible_map_type(self.lib.record(name), game_type)]
         if incompatible:
             if not messagebox.askyesno('Possible map/game type mismatch',
@@ -3554,7 +4111,7 @@ class Launcher(tk.Tk):
                 'Launch anyway?'):
                 return
         if (str(settings.get('use_replacelist', 0)) == '1'
-                and settings.get('weapon_mode') != 'One-gun challenge'):
+                and not is_single_weapon_mode(settings.get('weapon_mode'))):
             filename = str(settings.get('replace_file','replace.lst')).strip()
             if settings.get('balance_profile') != PROFILE_CLASSIC:
                 messagebox.showerror('Replacement list version','Existing replacement lists are currently classic-profile only.')
@@ -3605,11 +4162,7 @@ class Launcher(tk.Tk):
             if hasattr(self, 'route_sync'):
                 self.route_sync.prepare(q, mod_dir / 'routes')
             self.process = subprocess.Popen(args, cwd=exe.parent)
-            record = {'started': now_iso(), 'mode': settings['mode'], 'queue_size': len(q), 'first_map': first_map, 'pid': self.process.pid}
-            self.lib.state['sessions'].append(record)
-            self.lib.state['sessions'] = self.lib.state['sessions'][-500:]
-            self.lib.save()
-            self.refresh_history()
+            self._record_launch_setup()
             self.status('Started: ' + subprocess.list2cmdline(args) + '  |  F-key favorite depends on engine logging.')
             self.tabs.select(self.map_tab)
         except (OSError, ValueError) as e:

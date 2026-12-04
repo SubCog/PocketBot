@@ -277,16 +277,84 @@ def safe_weapon_roster() -> dict[str, str | int]:
     return changes
 
 
+WEAPON_MODE_DEFAULT = 'Default Arsenal'
+WEAPON_MODE_CUSTOM = 'Customize Arsenal'
+WEAPON_MODE_SINGLE = 'Single-weapon'
+
+_CUSTOM_MODE_NAMES = {
+    'customize arsenal', 'custom arsenal', 'custom', 'balanced', 'balanced arsenal',
+}
+_LEGACY_NORMAL_MODES = {'normal arsenal', 'normal', 'default'}
+
+
+def _mode_text(value: object) -> str:
+    return ' '.join(str(value or '').strip().casefold().replace('_', ' ').replace('-', ' ').split())
+
+
+def _truthy_setting(value: object) -> bool:
+    return str(value).strip().lower() in ('1', 'true', 'yes')
+
+
+def is_single_weapon_mode(value: object) -> bool:
+    """True for Single-weapon and older one-gun labels."""
+    folded = _mode_text(value)
+    compact = folded.replace(' ', '')
+    return folded in {'single weapon', 'one gun challenge', 'one gun', 'onegun'} or compact in {
+        'singleweapon', 'onegun', 'onegunchallenge',
+    }
+
+
+def migrate_weapon_mode(value: object, balance_enabled: object = 0) -> str:
+    """Map a saved arsenal label onto the three current choices.
+
+    One-gun labels become Single-weapon. Normal arsenal with the old custom
+    gameplay gate on becomes Customize Arsenal. Normal arsenal with that gate
+    off, plus missing and unknown labels, becomes Default Arsenal.
+    """
+    folded = _mode_text(value)
+    if not folded:
+        return WEAPON_MODE_DEFAULT
+    if is_single_weapon_mode(value):
+        return WEAPON_MODE_SINGLE
+    if folded in _CUSTOM_MODE_NAMES:
+        return WEAPON_MODE_CUSTOM
+    if folded == 'default arsenal':
+        return WEAPON_MODE_DEFAULT
+    if folded in _LEGACY_NORMAL_MODES and _truthy_setting(balance_enabled):
+        return WEAPON_MODE_CUSTOM
+    return WEAPON_MODE_DEFAULT
+
+
+def custom_balance_enabled(settings: dict) -> bool:
+    """Whether this match writes the custom weapon and pickup balance.
+
+    Customize Arsenal always writes it. Default Arsenal does not.
+    Single-weapon keeps the saved gate for the non-roster balance lines.
+    A missing mode, or the old Normal arsenal label, still follows that gate.
+    """
+    if 'weapon_mode' not in settings or str(settings.get('weapon_mode') or '').strip() == '':
+        return _truthy_setting(settings.get('balance_enabled', 0))
+    raw = settings.get('weapon_mode')
+    folded = _mode_text(raw)
+    if folded in _CUSTOM_MODE_NAMES:
+        return True
+    if folded == 'default arsenal':
+        return False
+    if is_single_weapon_mode(raw) or folded in _LEGACY_NORMAL_MODES:
+        return _truthy_setting(settings.get('balance_enabled', 0))
+    return False
+
+
 def balance_config_lines(settings: dict) -> list[str]:
     """Return whitelisted gameplay commands when global customization is enabled."""
-    if str(settings.get('balance_enabled', '0')).strip().lower() not in ('1', 'true', 'yes'):
+    if not custom_balance_enabled(settings):
         return []
     profile = settings.get('balance_profile', PROFILE_CLASSIC)
     if profile not in PROFILES:
         raise ValueError('Invalid gameplay config profile.')
     settings = mirror_bot_damage(settings)
-    # In one-gun mode the normal weapon roster is saved but inactive.
-    onegun = settings.get('weapon_mode', 'Normal arsenal') == 'One-gun challenge'
+    # In single-weapon mode the normal weapon roster is saved but inactive.
+    onegun = is_single_weapon_mode(settings.get('weapon_mode'))
     actual_weapon = None if onegun else resolved_start_weapon(settings)
     lines = ['// PocketBot gameplay balance, powered by Eraser Ultra, '+ profile + '.',
              '// Shotgun fire rate and spawn HP decay may require a custom game DLL.']
@@ -317,9 +385,8 @@ def balance_config_lines(settings: dict) -> list[str]:
     lines.extend(render_respawn_override(settings))
     return lines
 
-# Exact one-gun semantics have not yet been tested against AnthonyJ's binaries.
-# The classic cvars below are grounded in Paul.cfg; disable 0.48 single-gun
-# mode rather than claiming unverified compatibility.
+# Ammo amounts for a one-gun start. Classic configs use unprefixed names.
+# The PocketBot DLL reads the sk_ names, which the 0.48 profile writes.
 ONEGUN_AMMO = {
     'blaster': None, 'shotgun': ('shells', 30), 'sshotgun': ('shells', 40),
     'machinegun': ('bullets', 160), 'chaingun': ('bullets', 200),
@@ -328,24 +395,84 @@ ONEGUN_AMMO = {
     'bfg': ('cells', 200),
 }
 
-def onegun_config_lines(settings: dict) -> list[str]:
-    """Build a reproducible classic single-weapon experiment, retaining normal roster."""
-    if settings.get('balance_profile', PROFILE_CLASSIC) != PROFILE_CLASSIC:
-        raise ValueError('One-gun mode has not been verified for Ultra 0.48. Choose 0.47b / classic or normal arsenal.')
+# Player and bot cvars the PocketBot DLL actually reads. One hit is 1000,
+# which still kills through armor and a megahealth.
+INSTAGIB_HIT = '1000'
+INSTAGIB_DAMAGE = {
+    'blaster': ('sk_blaster_damage', 'sk_bot_blaster_damage'),
+    'shotgun': ('sk_shotgun_damage', 'sk_bot_shotgun_damage'),
+    'sshotgun': ('sk_sshotgun_damage', 'sk_bot_sshotgun_damage'),
+    'machinegun': ('sk_machinegun_damage', 'sk_bot_machinegun_damage'),
+    'chaingun': ('sk_chaingun_damage', 'sk_bot_chaingun_damage'),
+    'grenadelauncher': ('sk_grenade_damage', 'sk_bot_grenade_damage'),
+    'rocketlauncher': (
+        'sk_rocket_damage', 'sk_rocket_damage2', 'sk_rocket_rdamage',
+        'sk_bot_rocket_damage', 'sk_bot_rocket_damage2', 'sk_bot_rocket_rdamage',
+    ),
+    'hyperblaster': ('sk_hyperblaster_damage', 'sk_bot_hyperblaster_damage'),
+    'railgun': ('sk_railgun_damage', 'sk_bot_railgun_damage'),
+    'bfg': ('sk_bfg_damage', 'sk_bot_bfg_damage'),
+}
+
+def instagib_config_lines(settings: dict) -> list[str]:
+    """One-hit damage for the weapons already selected. Written last so it wins."""
+    onegun = is_single_weapon_mode(settings.get('weapon_mode'))
+    if onegun:
+        code = onegun_weapon_code(settings)
+        chosen = WEAPON_ID_TO_KEY[code]
+        weapons = (chosen,)
+    else:
+        code = '0'
+        chosen = ''
+        weapons = tuple(INSTAGIB_DAMAGE)
+    lines = [
+        '// Instagib: the selected weapons kill in one hit. Runes are off so a resist rune cannot soak the shot.',
+        'set use_runes "0"',
+    ]
+    if onegun:
+        # use_onegun 1 is the DLL's random-gun code. The chosen id keeps that gun.
+        lines.append(f'set use_onegun "{code}"')
+        lines.append(f'set sk_start_weapon "{code}"')
+        for weapon in WEAPON_ID_TO_KEY.values():
+            lines.append(f'set sk_start_{weapon} "{1 if weapon == chosen else 0}"')
+        for weapon in WEAPON_ID_TO_KEY.values():
+            if 'sk_no_' + weapon in BY_NAME:
+                lines.append(f'set sk_no_{weapon} "{0 if weapon == chosen else 1}"')
+        ammo = ONEGUN_AMMO[chosen]
+        if ammo:
+            ammo_key, amount = ammo
+            lines.append(f'set sk_start_{ammo_key} "{amount}"')
+    for weapon in weapons:
+        for cvar in INSTAGIB_DAMAGE[weapon]:
+            lines.append(f'set {cvar} "{INSTAGIB_HIT}"')
+    return lines
+
+
+def onegun_weapon_code(settings: dict) -> str:
     code = str(settings.get('onegun_weapon', '4'))
     if code not in WEAPON_ID_TO_KEY:
-        raise ValueError('Choose a supported weapon for one-gun mode.')
+        raise ValueError('Choose a supported weapon for Single-weapon.')
+    return code
+
+
+def onegun_config_lines(settings: dict) -> list[str]:
+    """Single-weapon kit. 0.48 writes sk_ names; classic writes the Paul.cfg names."""
+    profile = settings.get('balance_profile', PROFILE_CLASSIC)
+    if profile not in PROFILES:
+        raise ValueError('Invalid gameplay config profile.')
+    code = onegun_weapon_code(settings)
     chosen = WEAPON_ID_TO_KEY[code]
-    lines = [f'// One-gun experiment: {chosen}. Normal weapon roster is preserved in launcher settings.',
-             f'set start_weapon "{code}"']
+    prefix = 'sk_' if profile == PROFILE_048 else ''
+    lines = [f'// Single-weapon: {chosen}. The saved weapon roster is left unchanged.',
+             f'set {prefix}start_weapon "{code}"']
     for weapon in WEAPON_ID_TO_KEY.values():
-        lines.append(f'set start_{weapon} "{1 if weapon == chosen else 0}"')
+        lines.append(f'set {prefix}start_{weapon} "{1 if weapon == chosen else 0}"')
     # Ban other world weapon pickups. Blaster has no no_blaster cvar.
     for weapon in WEAPON_ID_TO_KEY.values():
         if 'sk_no_'+weapon in BY_NAME:
-            lines.append(f'set no_{weapon} "{0 if weapon == chosen else 1}"')
+            lines.append(f'set {prefix}no_{weapon} "{0 if weapon == chosen else 1}"')
     ammo = ONEGUN_AMMO[chosen]
     if ammo:
         ammo_key, amount = ammo
-        lines.append(f'set start_{ammo_key} "{amount}"')
+        lines.append(f'set {prefix}start_{ammo_key} "{amount}"')
     return lines

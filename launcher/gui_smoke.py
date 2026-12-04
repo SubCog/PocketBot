@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as t, patch.object(launcher,'app_data_path',r
     optional.set(1);app.update()
     assert str(field.cget('state'))=='disabled'
     assert 'set rocket_damage "100"' not in launcher.make_launch_config(app.get_settings())
-    app.tabs.select(app.balance_tab);app.balance_tabs.select(0)
+    app.tabs.select(app.lithium_tab);app.balance_tabs.select(0)
     app.update_idletasks();app.update()
     ImageGrab.grab(bbox=(0,0,1440,900)).save('/mnt/data/working_v057/screenshot_weapon_roster_v057.png')
     app.balance_tabs.select(3);app.update_idletasks();app.update()

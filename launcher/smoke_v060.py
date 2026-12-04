@@ -8,7 +8,7 @@ with tempfile.TemporaryDirectory() as t, patch.object(launcher,'app_data_path',r
     app=launcher.Launcher()
     app.update_idletasks();app.update()
     assert app.vars['bot_same_shotgun'].get()==1
-    app.tabs.select(app.balance_tab);app.balance_tabs.select(0);app.update()
+    app.tabs.select(app.lithium_tab);app.balance_tabs.select(0);app.update()
     checkbox=app.bot_same_rows['shotgun'][2]
     row=app.bot_same_rows['shotgun'][1]
     assert not row.winfo_ismapped(), 'Same as player should hide controls'

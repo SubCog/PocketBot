@@ -6,7 +6,8 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 from core import (Library, read_pak_map_names, write_launch_files, make_launch_args,
-                  make_launch_config, LogInterpreter, replace_file)
+                  make_launch_config, LogInterpreter, replace_file, arena_skill_level,
+                  arena_skill_label)
 
 class CoreTests(unittest.TestCase):
     def setUp(self):
@@ -75,6 +76,15 @@ class CoreTests(unittest.TestCase):
         self.assertIn('set hostname ""', make_launch_config({'hostname':''}))
         with self.assertRaises(ValueError):
             make_launch_args(self.root / 'quake2.exe','ultra',{},['q2dm1;quit'])
+
+    def test_named_arena_skill_writes_the_level(self):
+        self.assertEqual(arena_skill_level('2 — Hard'), 2)
+        self.assertEqual(arena_skill_level('1'), 1)
+        self.assertEqual(arena_skill_label(0), '0 — Easy')
+        cfg = make_launch_config({'skill': '3 — Nightmare'})
+        self.assertIn('set skill "3"', cfg)
+        cfg = make_launch_config({'skill': '1'})
+        self.assertIn('set skill "1"', cfg)
 
     def test_favorite_and_map_log(self):
         log = LogInterpreter({'q2dm1','q2dm2'}, 'q2dm1')

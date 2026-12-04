@@ -326,11 +326,6 @@ class PocketBotTab:
     def _build_campaign_page(self, page: ttk.Frame):
         outer = ttk.Frame(page)
         outer.pack(fill='both', expand=True, padx=14, pady=12)
-        tools = ttk.Frame(outer)
-        tools.pack(fill='x', pady=(0, 10))
-        ttk.Button(tools, text='Load loadouts.cfg', command=self.reload_loadouts).pack(side='left', padx=(0, 6))
-        ttk.Button(tools, text='Save loadouts.cfg', command=self.save_loadouts).pack(side='left')
-
         body = ttk.Frame(outer)
         body.pack(fill='both', expand=True)
         body.columnconfigure(0, weight=2, minsize=280)
@@ -368,8 +363,13 @@ class PocketBotTab:
 
         lo_panel = ttk.Frame(body, style='Panel.TFrame')
         lo_panel.grid(row=0, column=1, sticky='nsew', padx=(0, 10))
-        tk.Label(lo_panel, text='MAP LOADOUT', bg=PANEL, fg=INK,
-                 font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(10, 4))
+        loadout_head = ttk.Frame(lo_panel, style='Panel.TFrame')
+        loadout_head.pack(fill='x', padx=12, pady=(10, 4))
+        tk.Label(loadout_head, text='MAP LOADOUT', bg=PANEL, fg=INK,
+                 font=('Segoe UI Semibold', 12)).pack(side='left', anchor='w')
+        ttk.Button(loadout_head, text='Save loadouts.cfg', command=self.save_loadouts).pack(side='right')
+        ttk.Button(loadout_head, text='Load loadouts.cfg', command=self.reload_loadouts).pack(
+            side='right', padx=(0, 6))
         self.loadout_map_label = tk.Label(lo_panel, text='(select a map)', bg=PANEL, fg=MUTED)
         self.loadout_map_label.pack(anchor='w', padx=12)
         form = ttk.Frame(lo_panel, style='Panel.TFrame')
@@ -468,10 +468,18 @@ class PocketBotTab:
         self.panels[role] = panel
         return panel
 
+    def _role_intro(self, parent, title: str, description: str):
+        tk.Label(parent, text=title, bg=PANEL, fg=INK,
+                 font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(10, 4))
+        tk.Label(parent, text=description, bg=PANEL, fg=MUTED, wraplength=400,
+                 justify='left').pack(anchor='w', padx=12, pady=(0, 8))
+
     def _build_squad_page(self, page: ttk.Frame):
         settings, right = self._role_page_shell(page)
-        tk.Label(settings, text='SQUAD SETTINGS', bg=PANEL, fg=INK,
-                 font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(10, 6))
+        self._role_intro(
+            settings, 'Squad',
+            'These bots are your companions throughout the game. They spawn at the beginning '
+            'of each level and have unlimited respawns.')
         count_row = ttk.Frame(settings, style='Panel.TFrame')
         count_row.pack(fill='x', padx=12, pady=(0, 8))
         ttk.Label(count_row, text='Bots to spawn', style='PanelMuted.TLabel').pack(anchor='w')
@@ -488,10 +496,10 @@ class PocketBotTab:
                  font=('Segoe UI', 12), justify='center').pack(anchor='w', pady=(4, 0), ipady=4)
         tk.Label(settings,
                  text='Extras beyond the deploy cap auto-stow into the pocket.',
-                 bg=PANEL, fg=MUTED, wraplength=200, justify='left').pack(anchor='w', padx=12, pady=(4, 4))
+                 bg=PANEL, fg=MUTED, wraplength=400, justify='left').pack(anchor='w', padx=12, pady=(4, 4))
         self._skill_row(
-            settings, 'SQUAD SKILL', self.squad_skill_var,
-            hint='Eraser combat skill for starting companions (0–3).')
+            settings, 'Squad skill', self.squad_skill_var,
+            hint='How hard your companions fight.')
         tk.Label(settings, text='TETHER', bg=PANEL, fg=INK,
                  font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(8, 6))
         grid = ttk.Frame(settings, style='Panel.TFrame')
@@ -503,7 +511,7 @@ class PocketBotTab:
             ttk.Label(grid, text=label, style='PanelMuted.TLabel').grid(row=i, column=0, sticky='w', pady=3)
             ttk.Entry(grid, textvariable=var, width=8).grid(row=i, column=1, sticky='w', padx=8, pady=3)
         tk.Label(settings, text='+ and - adjust the tether in-game.',
-                 bg=PANEL, fg=MUTED, wraplength=200, justify='left').pack(anchor='w', padx=12, pady=(0, 12))
+                 bg=PANEL, fg=MUTED, wraplength=400, justify='left').pack(anchor='w', padx=12, pady=(0, 12))
 
         panel = self._attach_selection_panel(
             right, 'squad', scope_var=self.scope_var,
@@ -521,14 +529,18 @@ class PocketBotTab:
 
     def _build_rescue_page(self, page: ttk.Frame):
         settings, right = self._role_page_shell(page)
+        self._role_intro(
+            settings, 'Rescue bots',
+            'Allies you free from prisoners during the level. They fight with limited lives, '
+            'and the launcher can add extra rescues on maps that need them.')
         ttk.Checkbutton(
             settings, text='Enable rescue bots', variable=self.rescue_enabled_var,
-            style='Panel.TCheckbutton').pack(anchor='w', padx=12, pady=(10, 2))
+            style='Panel.TCheckbutton').pack(anchor='w', padx=12, pady=(2, 2))
         tk.Label(
             settings,
             text='Off plays straight squad coop. Map actors and prisoners stay as the '
                  'campaign placed them, and no extra prisoners are added.',
-            bg=PANEL, fg=MUTED, wraplength=200, justify='left').pack(anchor='w', padx=12, pady=(0, 4))
+            bg=PANEL, fg=MUTED, wraplength=400, justify='left').pack(anchor='w', padx=12, pady=(0, 4))
         top = ttk.Frame(settings, style='Panel.TFrame')
         top.pack(fill='x', padx=12, pady=(10, 4))
         ttk.Label(top, text='Min rescues per level', style='PanelMuted.TLabel').grid(
@@ -537,8 +549,8 @@ class PocketBotTab:
             row=0, column=1, sticky='w', padx=8, pady=3)
         self.inject_min_var.trace_add('write', lambda *_: self._update_role_tab('rescue'))
         self._skill_row(
-            settings, 'RESCUE SKILL', self.rescue_skill_var,
-            hint='Combat skill for freed prisoners once they join as rescue bots.')
+            settings, 'Rescue skill', self.rescue_skill_var,
+            hint='How hard freed prisoners fight once they join.')
         tk.Label(settings, text='RESCUE RULES', bg=PANEL, fg=INK,
                  font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(8, 6))
         grid = ttk.Frame(settings, style='Panel.TFrame')
@@ -553,7 +565,7 @@ class PocketBotTab:
         tk.Label(settings,
                  text='Appearance comes from the preset menu: Quake2 defaults (stock soldier), '
                       'Select by model, or a saved *_bots.cfg.',
-                 bg=PANEL, fg=MUTED, wraplength=200, justify='left').pack(anchor='w', padx=12, pady=(0, 12))
+                 bg=PANEL, fg=MUTED, wraplength=400, justify='left').pack(anchor='w', padx=12, pady=(0, 12))
 
         panel = self._attach_selection_panel(
             right, 'rescue', scope_var=self.rescue_scope_var,
@@ -565,8 +577,10 @@ class PocketBotTab:
 
     def _build_enemy_page(self, page: ttk.Frame):
         settings, right = self._role_page_shell(page)
-        tk.Label(settings, text='ENEMY SETTINGS', bg=PANEL, fg=INK,
-                 font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(10, 6))
+        self._role_intro(
+            settings, 'Enemy bots',
+            'Hostile bots that fight you and your squad. Count, tether, lives, and health '
+            'here apply when a map does not set its own enemy block.')
         grid = ttk.Frame(settings, style='Panel.TFrame')
         grid.pack(fill='x', padx=12, pady=(0, 8))
         for i, (label, var) in enumerate((
@@ -579,8 +593,8 @@ class PocketBotTab:
             ttk.Entry(grid, textvariable=var, width=8).grid(row=i, column=1, sticky='w', padx=8, pady=3)
         self.enemy_num_var.trace_add('write', lambda *_: self._update_role_tab('enemy'))
         self._skill_row(
-            settings, 'ENEMY SKILL', self.enemy_skill_var,
-            hint='Combat skill for hostile Eraser bots (`pb_enemy_skill`).')
+            settings, 'Enemy skill', self.enemy_skill_var,
+            hint='How hard the hostile bots fight.')
         ttk.Checkbutton(
             settings, text='Pick up weapons and items',
             variable=self.enemy_pickup_var, style='Panel.TCheckbutton',
@@ -588,13 +602,13 @@ class PocketBotTab:
         tk.Label(settings,
                  text='Fallback when a map does not define its own enemy block. '
                       'The fallback weapon kit is the [enemy] section on the Campaign tab.',
-                 bg=PANEL, fg=MUTED, wraplength=200, justify='left').pack(anchor='w', padx=12, pady=(0, 6))
+                 bg=PANEL, fg=MUTED, wraplength=400, justify='left').pack(anchor='w', padx=12, pady=(0, 6))
         tk.Label(settings,
                  text='Spawns dormant in the last room before a far exit (near Strogg, '
                       'not inside elevators/portals). Same tether levels as squad '
                       '(level × 200). Wake when you or squad enter their tether or shoot them. '
                       'Allies with Strogg. Uses enemy_bots.cfg when enabled.',
-                 bg=PANEL, fg=MUTED, wraplength=200, justify='left').pack(anchor='w', padx=12, pady=(0, 12))
+                 bg=PANEL, fg=MUTED, wraplength=400, justify='left').pack(anchor='w', padx=12, pady=(0, 12))
 
         panel = self._attach_selection_panel(
             right, 'enemy', scope_var=self.enemy_scope_var,

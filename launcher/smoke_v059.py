@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as t, patch.object(launcher,'app_data_path',r
     rocket.reset();app.update()
     assert rocket.use_game.get()==1
     assert 'set rocket_damage "101"' not in launcher.make_launch_config(app.get_settings())
-    app.tabs.select(app.balance_tab)
+    app.tabs.select(app.lithium_tab)
     app.balance_tabs.select(0)
     app.update_idletasks();app.update()
     ImageGrab.grab(bbox=(0,0,1440,900)).save('/mnt/data/working_v059/screenshot_roster_v059.png')
