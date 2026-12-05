@@ -110,8 +110,9 @@ from bot_selection_panel import BotSelectionPanel
 from challenge_campaign import ChallengeCampaign
 from content_packs import (
     PACKS, ContentPackError, InstallCancelled, download_file, extract_zip,
-    format_install_time, lookup_install, observed_install, remember_install,
-    format_bytes, install_pak, partial_path,
+    format_install_time, list_hd_texture_paks, lookup_install, observed_install,
+    remember_install, format_bytes, install_pak, partial_path,
+    set_hd_texture_pak_enabled,
 )
 from loading_cover import LoadingCover
 from kmquake2_setup import (
@@ -420,7 +421,7 @@ class KMQuake2Dialog:
 
 
 class ContentPackDialog:
-    """Tastyspleen pack picker embedded on the Settings → Downloads page."""
+    """Tastyspleen pack picker embedded on the Settings → Content & Downloads page."""
 
     def __init__(self, app, parent):
         self.app = app
@@ -429,13 +430,33 @@ class ContentPackDialog:
         self._bar_mode = ''
         self.pack_buttons = {}
         self.pack_status_labels = {}
+        self._hd_vars = {}
+        self._hd_checks = {}
         host = ttk.Frame(parent)
         host.pack(fill='both', expand=True, padx=8, pady=8)
         self.window = host
         tk.Label(
-            host, text='Tastyspleen downloads', bg=BG, fg=INK,
+            host, text='HD texture packs', bg=BG, fg=INK,
             font=('Segoe UI Semibold', 14),
         ).pack(anchor='w', padx=18, pady=(16, 6))
+        tk.Label(
+            host,
+            text=(
+                'Optional high-res texture paks already in baseq2 or the PocketBot folder. '
+                'Uncheck to park a pak so Quake II skips it without deleting the file. '
+                'Quit Quake II first if a toggle fails.'
+            ),
+            bg=BG, fg=MUTED, justify='left', wraplength=720,
+        ).pack(anchor='w', padx=18, pady=(0, 6))
+        self.hd_frame = tk.Frame(host, bg=BG)
+        self.hd_frame.pack(fill='x', padx=18, pady=(0, 4))
+        ttk.Button(
+            host, text='Refresh HD packs', command=self._refresh_hd_toggles,
+        ).pack(anchor='w', padx=18, pady=(0, 16))
+        tk.Label(
+            host, text='Tastyspleen downloads', bg=BG, fg=INK,
+            font=('Segoe UI Semibold', 14),
+        ).pack(anchor='w', padx=18, pady=(0, 6))
         tk.Label(
             host,
             text=(
@@ -486,8 +507,8 @@ class ContentPackDialog:
         self.dest.trace_add('write', lambda *_: self._refresh_install_notes())
         exe_var = app.vars.get('exe')
         if exe_var is not None:
-            exe_var.trace_add('write', lambda *_: self._refresh_install_notes())
-        self._refresh_install_notes()
+            exe_var.trace_add('write', lambda *_: self._refresh_pages())
+        self._refresh_pages()
         self.bar = ttk.Progressbar(host, style='Teal.Horizontal.TProgressbar', mode='determinate')
         self.bar.pack(fill='x', padx=18, pady=(8, 4))
         self.detail = tk.StringVar(value='')
@@ -532,14 +553,21 @@ class ContentPackDialog:
             self.app.lib.state['content_installs'] = history
         return history
 
-    def _refresh_install_notes(self):
+    def _quake_root(self) -> Path | None:
         exe_var = self.app.vars.get('exe')
         exe = Path(exe_var.get().strip()) if exe_var is not None else Path()
+        return exe.parent if exe.is_file() else None
+
+    def _refresh_pages(self):
+        self._refresh_install_notes()
+        self._refresh_hd_toggles()
+
+    def _refresh_install_notes(self):
+        root = self._quake_root()
         history = self.app.lib.state.get('content_installs')
         if not isinstance(history, dict):
             history = {}
         dest = 'pocketbot' if self.dest.get() == 'pocketbot' else 'quake'
-        root = exe.parent if exe.is_file() else None
         for pack in PACKS:
             label = self.pack_status_labels.get(pack.key)
             button = self.pack_buttons.get(pack.key)
@@ -555,6 +583,65 @@ class ContentPackDialog:
                 label.configure(text='Not downloaded yet.', fg=MUTED)
                 button.configure(text='Download', style='Accent.TButton')
 
+    def _refresh_hd_toggles(self):
+        if not hasattr(self, 'hd_frame') or not self.hd_frame.winfo_exists():
+            return
+        for child in list(self.hd_frame.winfo_children()):
+            child.destroy()
+        self._hd_vars = {}
+        self._hd_checks = {}
+        root = self._quake_root()
+        paks = list_hd_texture_paks(root) if root is not None else []
+        if not paks:
+            self.hd_empty = tk.Label(
+                self.hd_frame,
+                text=(
+                    'No HD texture paks found yet. Download Q2Max below to install one.'
+                    if root is not None else
+                    'Set the game executable under Settings → General to manage HD texture paks.'
+                ),
+                bg=BG, fg=MUTED, anchor='w', justify='left', wraplength=720,
+            )
+            self.hd_empty.pack(anchor='w')
+            return
+        for pak in paks:
+            var = tk.BooleanVar(value=pak.enabled)
+            self._hd_vars[pak.key] = var
+            row = tk.Frame(self.hd_frame, bg=BG)
+            row.pack(fill='x', pady=(0, 4))
+            check = ttk.Checkbutton(
+                row,
+                text=pak.label,
+                variable=var,
+                command=lambda p=pak, v=var: self._toggle_hd_pak(p.folder, p.filename, v),
+            )
+            check.pack(side='left', anchor='w')
+            self._hd_checks[pak.key] = check
+            tk.Label(
+                row, text=format_bytes(pak.size), bg=BG, fg=MUTED,
+            ).pack(side='left', padx=(10, 0))
+
+    def _toggle_hd_pak(self, folder: str, filename: str, var: tk.BooleanVar):
+        root = self._quake_root()
+        if root is None:
+            var.set(False)
+            messagebox.showinfo(
+                'HD texture packs',
+                'Set the game executable under Settings → General first.',
+                parent=self.app,
+            )
+            return
+        try:
+            pak = set_hd_texture_pak_enabled(root, folder, filename, bool(var.get()))
+        except ContentPackError as exc:
+            var.set(not var.get())
+            messagebox.showerror('HD texture packs', str(exc), parent=self.app)
+            self._refresh_hd_toggles()
+            return
+        state = 'enabled' if pak.enabled else 'disabled'
+        self.app.status(f'{pak.label} {state}.')
+        self._refresh_install_notes()
+
     def _remember_install(self, pack) -> None:
         when = datetime.now().astimezone().isoformat(timespec='seconds')
         remember_install(self._install_history(), self.quake_root, self.dest.get(), pack.key, when)
@@ -562,7 +649,7 @@ class ContentPackDialog:
             self.app.lib.save()
         except OSError:
             pass
-        self._refresh_install_notes()
+        self._refresh_pages()
 
     def _set_busy(self, busy: bool):
         state = 'disabled' if busy else 'normal'
@@ -982,8 +1069,6 @@ class Launcher(tk.Tk):
         toolbar.pack(fill='x', pady=(0, 6))
         tk.Label(toolbar, text='ARENA', bg=BG, fg=INK,
                  font=('Segoe UI Semibold', 14)).pack(side='left')
-        self.gear_summaries['eraser'] = ttk.Label(toolbar, text='', style='Muted.TLabel')
-        self.gear_summaries['eraser'].pack(side='left', padx=(12, 0))
         ttk.Button(toolbar, text='LAUNCH QUAKE II  ▶', style='Accent.TButton',
                    command=self.launch).pack(side='right')
 
@@ -1014,8 +1099,6 @@ class Launcher(tk.Tk):
         toolbar.pack(fill='x', pady=(0, 6))
         tk.Label(toolbar, text='CAMPAIGN COOP', bg=BG, fg=INK,
                  font=('Segoe UI Semibold', 14)).pack(side='left')
-        self.gear_summaries['pocketbot'] = ttk.Label(toolbar, text='', style='Muted.TLabel')
-        self.gear_summaries['pocketbot'].pack(side='left', padx=(12, 0))
         ttk.Button(toolbar, text='LAUNCH POCKETBOT  ▶', style='Accent.TButton',
                    command=self._launch_pocketbot).pack(side='right')
 
@@ -1039,8 +1122,6 @@ class Launcher(tk.Tk):
         toolbar.pack(fill='x', pady=(0, 6))
         tk.Label(toolbar, text='CHALLENGES', bg=BG, fg=INK,
                  font=('Segoe UI Semibold', 14)).pack(side='left')
-        self.gear_summaries['challenge'] = ttk.Label(toolbar, text='', style='Muted.TLabel')
-        self.gear_summaries['challenge'].pack(side='left', padx=(12, 0))
 
         ch_tabs = ttk.Notebook(frame)
         ch_tabs.pack(fill='both', expand=True)
@@ -1072,15 +1153,13 @@ class Launcher(tk.Tk):
             self._reload_shared_preset()
 
     def _build_settings_mode(self):
-        """Settings: General, Game Settings, and Downloads."""
+        """Settings: General, Game Settings, and Content & Downloads."""
         frame = ttk.Frame(self.mode_host)
         self.mode_frames['settings'] = frame
         toolbar = ttk.Frame(frame)
         toolbar.pack(fill='x', pady=(0, 6))
         tk.Label(toolbar, text='SETTINGS', bg=BG, fg=INK,
                  font=('Segoe UI Semibold', 14)).pack(side='left')
-        self.gear_summaries['settings'] = ttk.Label(toolbar, text='', style='Muted.TLabel')
-        self.gear_summaries['settings'].pack(side='left', padx=(12, 0))
 
         body = ttk.Frame(frame)
         body.pack(fill='both', expand=True)
@@ -1093,7 +1172,7 @@ class Launcher(tk.Tk):
         for index, (key, label) in enumerate((
             ('general', 'General'),
             ('game', 'Game Settings'),
-            ('downloads', 'Downloads'),
+            ('downloads', 'Content & Downloads'),
         )):
             btn = ttk.Button(rail, text=label, style='Nav.TButton',
                              command=lambda k=key: self._select_settings_page(k))

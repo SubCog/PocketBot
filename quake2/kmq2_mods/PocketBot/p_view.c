@@ -1116,6 +1116,11 @@ void G_SetClientFrame (edict_t *ent)
 		return;
 	}
 
+	/* Dead bots are advanced in bot_AnimateFrames. This pass was pinning
+	   them on stand, or stepping the death clip a second time. */
+	if (ent->bot_client && ent->health <= 0)
+		return;
+
 	client = ent->client;
 
 	if (client->ps.pmove.pm_flags & PMF_DUCKED)

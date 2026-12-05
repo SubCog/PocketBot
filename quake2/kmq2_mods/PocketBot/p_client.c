@@ -2292,11 +2292,15 @@ void ClientBeginDeathmatch (edict_t *ent)
 	// send effect
 	gi.WriteByte (svc_muzzleflash);
 	gi.WriteShort (ent-g_edicts);
-	gi.WriteByte (MZ_LOGIN);
-	//gi.WriteByte (EV_PLAYER_TELEPORT); //ScarFace- get rid of grenade launcher sound
-	gi.multicast (ent->s.origin, MULTICAST_PVS);
+	/* Campaign bots come and go constantly — skip login flash and announce. */
+	if (!(ent->bot_client && PocketBotsEnabled ()))
+	{
+		gi.WriteByte (MZ_LOGIN);
+		//gi.WriteByte (EV_PLAYER_TELEPORT); //ScarFace- get rid of grenade launcher sound
+		gi.multicast (ent->s.origin, MULTICAST_PVS);
 
-	my_bprintf (PRINT_HIGH, "%s entered the game\n", ent->client->pers.netname);
+		my_bprintf (PRINT_HIGH, "%s entered the game\n", ent->client->pers.netname);
+	}
 
 	// make sure all view stuff is valid
 	ClientEndServerFrame (ent);
@@ -2382,7 +2386,7 @@ void ClientBegin (edict_t *ent)
 	else
 	{
 		// send effect if in a multiplayer game
-		if (game.maxclients > 1)
+		if (game.maxclients > 1 && !(ent->bot_client && PocketBotsEnabled ()))
 		{
 			gi.WriteByte (svc_muzzleflash);
 			gi.WriteShort (ent-g_edicts);

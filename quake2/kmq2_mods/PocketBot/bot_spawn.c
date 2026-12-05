@@ -579,7 +579,7 @@ edict_t *spawn_bot_with_botdata (bot_info_t *botdata)
 	walkmonster_start(bot);
 	PocketBotOnBotSpawned (bot);
 
-	if (random() < 0.3)
+	if (!PocketBotsEnabled () && random() < 0.3)
 	{
 		// spawn the greetings thinker
 		chat = G_Spawn();

@@ -3,6 +3,7 @@
 #include "bot_procs.h"
 #include "g_items.h"
 #include "pb_route.h"
+#include "pb_rescue.h"
 
 //-------------------------------------------------------------------------
 
@@ -588,6 +589,17 @@ float PathToEnt (edict_t *self, edict_t *target, int check_fullbox, int check_al
 	if (target->routes)
 		target_has_routes = true;
 
+	/* Map captives have no client routes; walk straight once visible.
+	   CanReach's mid-floor probe fails on stairs/ledges and was aborting seeks. */
+	else if (PocketBotBotRescueEnabled () && PocketBotIsPendingRescue (target)
+		&& entdist (self, target) < 1200.0
+		&& visible_fullbox (self, target))
+	{
+		PathToEnt_TargetNode = target;
+		PathToEnt_Node = target;
+		return entdist (self, target);
+	}
+
 	else if (entdist(self, target) < 400.0
 		&& FreezeTagDirectWalkClear (self, target)
 		&& (check_fullbox && visible_fullbox(self, target) || !check_fullbox && visible_box(self, target))
@@ -608,7 +620,9 @@ float PathToEnt (edict_t *self, edict_t *target, int check_fullbox, int check_al
 
 	if (trail_index < 0)
 	{
-		trail_index = ClosestNodeToEnt(target, check_fullbox, 0);
+		/* Captives sit still — search all nearby trail portals, not the tiny cache. */
+		trail_index = ClosestNodeToEnt(target, check_fullbox,
+			(PocketBotBotRescueEnabled () && PocketBotIsPendingRescue (target)) ? 1 : 0);
 		if (trail_index == -1)
 			return -1.0;
 	}

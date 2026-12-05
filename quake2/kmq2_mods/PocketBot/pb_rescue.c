@@ -12,8 +12,9 @@
 
 #define MAX_PB_RESCUE_SPOTS		64
 #define PB_RESCUE_SAFE_TIME		2.0f
-#define PB_RESCUE_TOUCH_DIST		80.0f
-#define PB_RESCUE_TOUCH_WATER		160.0f	/* swimming approach is slower / farther */
+#define PB_RESCUE_TOUCH_XY			96.0f	/* horizontal (same idea as freeze-tag thaw) */
+#define PB_RESCUE_TOUCH_Z			128.0f	/* origin Z can sit well above the feet */
+#define PB_RESCUE_TOUCH_WATER_XY	192.0f
 #define PB_INJECT_MAX_WANT		16
 #define PB_INJECT_MIN_SEP		140.0f
 #define PB_INJECT_START_SEP		200.0f
@@ -32,6 +33,7 @@ typedef struct
 static pb_rescue_prisoner_t	pb_rescue_list[MAX_PB_RESCUE_SPOTS];
 static int					pb_rescue_count;
 static cvar_t				*pb_rescue;
+static cvar_t				*pb_bot_rescue;
 static cvar_t				*pb_rescue_skins;
 static cvar_t				*pb_rescue_names;
 static cvar_t				*pb_rescue_lives;
@@ -51,6 +53,7 @@ static void		PocketBotDressPrisoner (edict_t *prisoner, const char *skin, int di
 static int		PocketBotAllocDisplaySlot (void);
 static void		PocketBotReleaseDisplaySlot (int slot);
 static pb_rescue_prisoner_t *PocketBotFindPrisonerSlot (edict_t *prisoner);
+static qboolean	PocketBotConvertPrisoner (edict_t *prisoner, edict_t *human);
 
 /* Built-in rescue callsigns (fit client pers.netname[16]). */
 static const char *pb_default_rescue_names[] = {
@@ -76,6 +79,8 @@ void PocketBotRescueInit (void)
 	pb_rescue_name_cursor = 0;
 	/* 1 = prisoners become rescue bots and inject may add more. 0 = stock campaign. */
 	pb_rescue = gi.cvar ("pb_rescue", "1", CVAR_ARCHIVE);
+	/* 1 = companions / freed rescues can free prisoners, not only the human. */
+	pb_bot_rescue = gi.cvar ("pb_bot_rescue", "0", CVAR_ARCHIVE);
 	pb_rescue_skins = gi.cvar ("pb_rescue_skins", "male/grunt", CVAR_ARCHIVE);
 	/* Empty = built-in callsign pool; semicolon/comma list overrides. */
 	pb_rescue_names = gi.cvar ("pb_rescue_names", "", CVAR_ARCHIVE);
@@ -94,6 +99,115 @@ qboolean PocketBotRescueEnabled (void)
 	if (!pb_rescue)
 		return true;
 	return pb_rescue->value != 0.0f;
+}
+
+qboolean PocketBotBotRescueEnabled (void)
+{
+	if (!PocketBotRescueEnabled ())
+		return false;
+	if (!pb_bot_rescue)
+		return false;
+	return pb_bot_rescue->value != 0.0f;
+}
+
+/* Humans always can free captives. Friendly bots only when pb_bot_rescue is on. */
+static qboolean PocketBotIsLiberator (edict_t *ent)
+{
+	if (!ent || !ent->inuse || !ent->client || ent->health <= 0)
+		return false;
+	if (ent->flags & (FL_POCKETBOT_STOWED | FL_POCKETBOT_CAPTURED
+		| FL_POCKETBOT_ENEMY | FL_POCKETBOT_DORMANT))
+		return false;
+	if (!ent->bot_client)
+		return true;
+	return PocketBotBotRescueEnabled ();
+}
+
+edict_t *PocketBotRescueTarget (edict_t *self)
+{
+	int		i;
+	float	best, dist;
+	edict_t	*prisoner, *pick;
+
+	if (!PocketBotBotRescueEnabled () || !self || !PocketBotIsLiberator (self))
+		return NULL;
+
+	best = 99999;
+	pick = NULL;
+	for (i = 0; i < pb_rescue_count; i++)
+	{
+		if (pb_rescue_list[i].used)
+			continue;
+		prisoner = pb_rescue_list[i].ent;
+		if (!prisoner || !prisoner->inuse || prisoner->health <= 0)
+			continue;
+		dist = entdist (self, prisoner);
+		if (dist < best)
+		{
+			best = dist;
+			pick = prisoner;
+		}
+	}
+	return pick;
+}
+
+/* Cylinder touch — spherical entdist misses when origins sit at different heights
+   (crucified / ledge / bot vs actor origin). Same lesson as freeze-tag thaw. */
+static qboolean PocketBotRescueInTouch (edict_t *liberator, edict_t *prisoner)
+{
+	vec3_t	delta;
+	float	xy;
+	float	xy_lim;
+	float	z_lim;
+
+	if (!liberator || !prisoner)
+		return false;
+	VectorSubtract (liberator->s.origin, prisoner->s.origin, delta);
+	xy = delta[0] * delta[0] + delta[1] * delta[1];
+	xy_lim = PB_RESCUE_TOUCH_XY;
+	z_lim = PB_RESCUE_TOUCH_Z;
+	if ((liberator->waterlevel > 0) || (prisoner->waterlevel > 0)
+		|| (liberator->watertype & (CONTENTS_WATER | CONTENTS_SLIME | CONTENTS_LAVA))
+		|| (prisoner->watertype & (CONTENTS_WATER | CONTENTS_SLIME | CONTENTS_LAVA)))
+		xy_lim = PB_RESCUE_TOUCH_WATER_XY;
+	if (liberator->bot_client && xy_lim < 120.0f)
+		xy_lim = 120.0f;
+	if (xy > xy_lim * xy_lim)
+		return false;
+	if (fabs (delta[2]) > z_lim)
+		return false;
+	return true;
+}
+
+/* Public: bot AI calls this when standing on a captive it was seeking. */
+qboolean PocketBotTryRescueTouch (edict_t *liberator, edict_t *prisoner)
+{
+	int		i;
+
+	if (!PocketBotRescueEnabled ())
+		return false;
+	if (!PocketBotIsLiberator (liberator))
+		return false;
+	if (!prisoner || !prisoner->inuse || prisoner->health <= 0)
+		return false;
+	if (!PocketBotIsPendingRescue (prisoner))
+		return false;
+	if (!PocketBotRescueInTouch (liberator, prisoner))
+		return false;
+
+	for (i = 0; i < pb_rescue_count; i++)
+	{
+		if (pb_rescue_list[i].used)
+			continue;
+		if (pb_rescue_list[i].ent != prisoner)
+			continue;
+		if (!PocketBotConvertPrisoner (prisoner, liberator))
+			return false;
+		pb_rescue_list[i].used = true;
+		pb_rescue_list[i].ent = NULL;
+		return true;
+	}
+	return false;
 }
 
 qboolean PocketBotIsCaptured (edict_t *bot)
@@ -1000,9 +1114,22 @@ void PocketBotWakeCaptured (edict_t *bot, edict_t *human)
 
 	if (human && human->inuse)
 	{
+		edict_t	*notify = human;
+
 		who = (bot->client && bot->client->pers.netname[0])
 			? bot->client->pers.netname : "a companion";
-		gi.centerprintf (human, "Rescued %s!", who);
+		/* centerprintf is human-only; bots freeing captives still ping the player. */
+		if (notify->bot_client)
+			notify = PocketBotHuman ();
+		if (notify && notify->inuse && !notify->bot_client)
+			gi.centerprintf (notify, "Rescued %s!", who);
+		/* Follow the player when a squadmate did the free. */
+		if (human->bot_client)
+		{
+			edict_t	*player = PocketBotHuman ();
+			if (player && player->inuse)
+				bot->target_ent = player;
+		}
 	}
 }
 
@@ -1021,12 +1148,13 @@ static qboolean PocketBotConvertPrisoner (edict_t *prisoner, edict_t *human)
 
 	if (!prisoner || !prisoner->inuse || prisoner->health <= 0)
 		return false;
-	if (!human || !human->inuse)
+	if (!human || !human->inuse || !PocketBotIsLiberator (human))
 		return false;
 
 	if (num_players >= (maxclients->value - (bot_free_clients ? bot_free_clients->value : 0)))
 	{
-		gi.centerprintf (human, "Can't rescue - no free slots!");
+		if (!human->bot_client)
+			gi.centerprintf (human, "Can't rescue - no free slots!");
 		return false;
 	}
 
@@ -1050,7 +1178,8 @@ static qboolean PocketBotConvertPrisoner (edict_t *prisoner, edict_t *human)
 	bot = spawn_bot_with_botdata (PocketBotMakeRescueBotData (name, skin));
 	if (!bot)
 	{
-		gi.centerprintf (human, "Can't rescue - no free client slots!");
+		if (!human->bot_client)
+			gi.centerprintf (human, "Can't rescue - no free client slots!");
 		gi.dprintf ("PocketBot: rescue failed for %s (%s) — spawn_bot returned NULL\n",
 			name, skin);
 		return false;
@@ -1160,7 +1289,6 @@ qboolean PocketBotHandleRescueDeath (edict_t *bot)
 
 void PocketBotRescueFrame (void)
 {
-	edict_t	*human;
 	edict_t	*prisoner;
 	edict_t	*slot_ent;
 	int		i;
@@ -1216,12 +1344,14 @@ void PocketBotRescueFrame (void)
 	if (level.time < 3.0f)
 		return;
 
-	human = PocketBotHuman ();
-	if (!human)
-		return;
-
 	for (i = 0; i < pb_rescue_count; i++)
 	{
+		int		p;
+		edict_t	*liberator;
+		edict_t	*best;
+		float	best_dist;
+		float	dist;
+
 		if (pb_rescue_list[i].used)
 			continue;
 
@@ -1235,25 +1365,32 @@ void PocketBotRescueFrame (void)
 			continue;
 		}
 
+		best = NULL;
+		best_dist = 99999;
+		for (p = 0; p < num_players; p++)
 		{
-			float	touch = PB_RESCUE_TOUCH_DIST;
-
-			if ((human->waterlevel > 0) || (prisoner->waterlevel > 0)
-				|| (human->watertype & (CONTENTS_WATER | CONTENTS_SLIME | CONTENTS_LAVA))
-				|| (prisoner->watertype & (CONTENTS_WATER | CONTENTS_SLIME | CONTENTS_LAVA)))
-				touch = PB_RESCUE_TOUCH_WATER;
-			if (entdist (human, prisoner) > touch)
+			liberator = players[p];
+			if (!PocketBotIsLiberator (liberator))
 				continue;
+			if (!PocketBotRescueInTouch (liberator, prisoner))
+				continue;
+			dist = entdist (liberator, prisoner);
+			if (dist < best_dist)
+			{
+				best_dist = dist;
+				best = liberator;
+			}
 		}
+		if (!best)
+			continue;
 
-		if (PocketBotConvertPrisoner (prisoner, human))
+		if (PocketBotConvertPrisoner (prisoner, best))
 		{
 			pb_rescue_list[i].used = true;
 			pb_rescue_list[i].ent = NULL;
 			return;	/* one per tick */
 		}
-		/* Slot pressure / free-squad wait: try again next frame. */
-		return;
+		/* Slot pressure: keep scanning other captives this frame. */
 	}
 }
 

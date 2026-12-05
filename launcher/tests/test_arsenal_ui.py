@@ -276,6 +276,9 @@ class ArsenalUiTests(unittest.TestCase):
         ]
         self.assertIn('GAME RULES', coop_tabs)
         self.assertNotIn('LITHIUM', coop_tabs)
+        self.assertEqual(self.app.gear_summaries, {})
+        self.assertNotIn('no PocketBot mod', blob)
+        self.assertNotIn('no exe', blob)
         self.assertNotIn('Other Lithium options', blob)
         self.assertNotIn('Faster respawn as players join', blob)
         intros = [

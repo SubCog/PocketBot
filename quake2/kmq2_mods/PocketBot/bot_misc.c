@@ -233,6 +233,14 @@ void bot_AnimateFrames (edict_t *self)
 	}
 	else if (!self->groundentity && (self->waterlevel || (self->last_inair > (level.time - 0.3))))
 	{	// jumping
+		if (PocketBotsEnabled ())
+		{
+			/* Jump frames are often missing from custom player packs. */
+			self->client->anim_priority = ANIM_BASIC;
+			self->s.frame = FRAME_run1;
+		}
+		else
+		{
 		self->client->anim_priority = ANIM_JUMP;
 
 		minframe = FRAME_jump1;
@@ -243,15 +251,24 @@ void bot_AnimateFrames (edict_t *self)
 			self->s.frame = minframe;
 		else if (self->s.frame > maxframe)
 			self->s.frame = maxframe;
+		}
 	}
 	else if ((self->s.frame >= FRAME_jump3) &&
 			 (self->s.frame < FRAME_jump6))	// jump landing
 	{
+		if (PocketBotsEnabled ())
+		{
+			self->client->anim_priority = ANIM_BASIC;
+			self->s.frame = FRAME_run1;
+		}
+		else
+		{
 		self->client->anim_priority = ANIM_JUMP;
 
 		maxframe = FRAME_jump3;
 
 		self->s.frame++;
+		}
 	}
 	else if ((self->s.frame <= FRAME_point12) && (self->s.frame >= FRAME_salute01))
 	{
@@ -1545,8 +1562,11 @@ void BotGreeting (edict_t *chat)
 	int		i;
 	char	text[2048];	// Knightmare added
 
-	if (!bot_chat->value)
+	if (PocketBotsEnabled () || !bot_chat->value)
+	{
+		G_FreeEdict (chat);
 		return;
+	}
 
 	i = (int) (random() * (float) bot_chat_count[CHAT_GREETINGS]);
 

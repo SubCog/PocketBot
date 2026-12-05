@@ -199,12 +199,18 @@ class PocketBotLaunchTests(unittest.TestCase):
             'pb_rescue_lives': 0,
             'pb_rescue_health': 25,  # absolute HP (0 = invuln)
             'pb_rescue_mode': 'soldier',
+            'pb_bot_rescue': 1,
             'pb_carry_default': 16,
         }, bot_num=4)
         self.assertIn('set pocketbots 1', cfg)
         self.assertIn('set bot_num 4', cfg)
         self.assertIn('set pb_leash_level 3', cfg)
         self.assertIn('set pb_tether_breach_time 7', cfg)
+        self.assertIn('set pb_bot_rescue 1', cfg)
+        args = pocketbot_args(Path('kmquake2.exe'), 'PocketBot', 'base1', bot_num=2,
+                              prefs={'pb_bot_rescue': 1})
+        self.assertIn('pb_bot_rescue', args)
+        self.assertEqual(args[args.index('pb_bot_rescue') + 1], '1')
         self.assertIn('set pb_rescue_lives 0', cfg)
         self.assertIn('set pb_rescue_health 25', cfg)
         self.assertIn('set pb_rescue_inject_min', cfg)
@@ -213,6 +219,7 @@ class PocketBotLaunchTests(unittest.TestCase):
         self.assertIn('set pb_loadout 1', cfg)
         off = pocketbot_config({'apply_loadouts': 0, 'pb_rescue_mode': 'soldier'}, bot_num=1)
         self.assertIn('set pb_loadout 0', off)
+        self.assertIn('set pb_bot_rescue 0', off)
         self.assertIn('set pb_rescue_names "', cfg)
         self.assertIn('set use_runes "0"', cfg)
         self.assertIn('set use_hook "0"', cfg)

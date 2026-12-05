@@ -220,6 +220,7 @@ void bot_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, 
 		if (FreezeTagEnabled ())
 		{
 			self->s.frame = FRAME_stand01;
+			self->timestamp = level.time;
 			gi.sound (self, CHAN_VOICE, gi.soundindex ("*pain100_1.wav"), 1, ATTN_NORM, 0);
 		}
 		else
@@ -235,6 +236,7 @@ void bot_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, 
 			else
 				self->s.frame = FRAME_death301;
 
+			self->client->anim_priority = ANIM_DEATH;
 			gi.sound (self, CHAN_VOICE, gi.soundindex(va("*death%i.wav", (rand()%4)+1)), 1, ATTN_NORM, 0);
 		}
 	}

@@ -18,7 +18,15 @@ from urllib.request import Request, urlopen
 
 DOWNLOAD_ROOT = 'https://tastyspleen.net/quake/downloads/'
 PARTIAL_DIR = '_pocketbot_downloads'
+DISABLED_PAK_SUFFIX = '.disabled'
 _MOD_NAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}\Z')
+_HD_PAK_NAME = re.compile(
+    r'(hires|hi-res|high[-_]?res|q2max|hdtex|hd[-_]?textures)',
+    re.IGNORECASE,
+)
+_STOCK_PAK_NAME = re.compile(r'^pak\d+\.pak$', re.IGNORECASE)
+_ENGINE_PAK_NAME = re.compile(r'^kmq2_', re.IGNORECASE)
+_HD_FOLDERS = ('baseq2', 'pocketbot')
 
 
 class ContentPackError(Exception):
@@ -42,6 +50,27 @@ class ContentPack:
     @property
     def url(self) -> str:
         return DOWNLOAD_ROOT + self.filename
+
+
+@dataclass(frozen=True)
+class HdTexturePak:
+    """One high-res texture pak in baseq2 or pocketbot, enabled or parked."""
+
+    folder: str
+    filename: str
+    title: str
+    enabled: bool
+    path: Path
+    size: int
+
+    @property
+    def key(self) -> str:
+        return f'{self.folder}:{self.filename.casefold()}'
+
+    @property
+    def label(self) -> str:
+        where = 'PocketBot folder' if self.folder.casefold() == 'pocketbot' else 'baseq2'
+        return f'{self.title} ({where})'
 
 
 # Sizes are the Content-Length of these exact files. A different length is refused.
@@ -122,6 +151,119 @@ def _iso_from_mtime(mtime: float) -> str:
     return datetime.fromtimestamp(mtime).astimezone().isoformat(timespec='seconds')
 
 
+def disabled_pak_path(folder: Path, filename: str) -> Path:
+    """Where an enabled pak is renamed when the HD toggle is off."""
+    return Path(folder) / (filename + DISABLED_PAK_SUFFIX)
+
+
+def _pak_title(filename: str) -> str:
+    for pack in PACKS:
+        if pack.kind == 'pak' and pack.filename.casefold() == filename.casefold():
+            return pack.title
+    stem = Path(filename).stem.replace('_', ' ').replace('-', ' ').strip()
+    return stem.title() or filename
+
+
+def is_hd_texture_pak_name(filename: str) -> bool:
+    """True for optional high-res texture paks Quake can leave unused."""
+    name = Path(filename).name
+    if not name.casefold().endswith('.pak'):
+        return False
+    if _STOCK_PAK_NAME.match(name) or _ENGINE_PAK_NAME.match(name):
+        return False
+    if any(pack.kind == 'pak' and pack.filename.casefold() == name.casefold() for pack in PACKS):
+        return True
+    return bool(_HD_PAK_NAME.search(name))
+
+
+def list_hd_texture_paks(quake_root: Path) -> list[HdTexturePak]:
+    """Enabled and disabled HD texture paks under baseq2 and pocketbot."""
+    root = Path(quake_root)
+    found: dict[str, HdTexturePak] = {}
+    for folder_name in _HD_FOLDERS:
+        folder = root / folder_name
+        if not folder.is_dir():
+            continue
+        try:
+            entries = list(folder.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.is_file():
+                continue
+            name = entry.name
+            enabled = True
+            filename = name
+            if name.casefold().endswith('.pak' + DISABLED_PAK_SUFFIX):
+                enabled = False
+                filename = name[: -len(DISABLED_PAK_SUFFIX)]
+            elif not name.casefold().endswith('.pak'):
+                continue
+            if not is_hd_texture_pak_name(filename):
+                continue
+            try:
+                size = entry.stat().st_size
+            except OSError:
+                continue
+            slot = HdTexturePak(
+                folder=folder_name,
+                filename=filename,
+                title=_pak_title(filename),
+                enabled=enabled,
+                path=entry,
+                size=size,
+            )
+            prior = found.get(slot.key)
+            # An active pak wins over a leftover disabled copy of the same name.
+            if prior is None or (slot.enabled and not prior.enabled):
+                found[slot.key] = slot
+    return sorted(found.values(), key=lambda pak: (pak.folder.casefold(), pak.filename.casefold()))
+
+
+def set_hd_texture_pak_enabled(quake_root: Path, folder: str, filename: str, enabled: bool) -> HdTexturePak:
+    """Rename a HD pak between name.pak and name.pak.disabled."""
+    if folder not in _HD_FOLDERS:
+        raise ContentPackError(f'Unknown texture folder: {folder}')
+    if not is_hd_texture_pak_name(filename):
+        raise ContentPackError(f'{filename} is not an HD texture pak.')
+    directory = Path(quake_root) / folder
+    active = directory / filename
+    disabled = disabled_pak_path(directory, filename)
+    try:
+        if enabled:
+            if active.is_file():
+                current = active
+            elif disabled.is_file():
+                disabled.replace(active)
+                current = active
+            else:
+                raise ContentPackError(f'{filename} is not installed in {folder}.')
+        else:
+            if disabled.is_file() and not active.is_file():
+                current = disabled
+            elif active.is_file():
+                if disabled.exists():
+                    disabled.unlink()
+                active.replace(disabled)
+                current = disabled
+            else:
+                raise ContentPackError(f'{filename} is not installed in {folder}.')
+        size = current.stat().st_size
+    except OSError as exc:
+        raise ContentPackError(
+            f'Could not {"enable" if enabled else "disable"} {filename} in {folder}. '
+            'Quit Quake II first if the game has the pak open.'
+        ) from exc
+    return HdTexturePak(
+        folder=folder,
+        filename=filename,
+        title=_pak_title(filename),
+        enabled=enabled,
+        path=current,
+        size=size,
+    )
+
+
 def observed_install(quake_root: Path, dest: str, pack: ContentPack) -> str:
     """ISO time inferred from files already in the game folder, or ''.
 
@@ -131,14 +273,14 @@ def observed_install(quake_root: Path, dest: str, pack: ContentPack) -> str:
     """
     base = Path(quake_root) / ('pocketbot' if dest == 'pocketbot' else 'baseq2')
     if pack.kind == 'pak':
-        path = base / pack.filename
-        try:
-            info = path.stat()
-        except OSError:
-            return ''
-        if not path.is_file() or info.st_size != pack.size:
-            return ''
-        return _iso_from_mtime(info.st_mtime)
+        for path in (base / pack.filename, disabled_pak_path(base, pack.filename)):
+            try:
+                info = path.stat()
+            except OSError:
+                continue
+            if path.is_file() and info.st_size == pack.size:
+                return _iso_from_mtime(info.st_mtime)
+        return ''
     minimum = _OBSERVED_MIN.get(pack.key)
     anchor = base / pack.folder if pack.folder else None
     if minimum is None or anchor is None or not anchor.is_dir():

@@ -8,6 +8,12 @@
 void		PocketBotRescueInit (void);
 /* False when pb_rescue is 0: map actors stay stock and nothing is injected. */
 qboolean	PocketBotRescueEnabled (void);
+/* True when pb_bot_rescue is on: companions / freed rescues can free captives. */
+qboolean	PocketBotBotRescueEnabled (void);
+/* Nearest pending captive for a liberator bot to walk toward, or NULL. */
+edict_t		*PocketBotRescueTarget (edict_t *self);
+/* Liberator standing on a pending captive — free them now. */
+qboolean	PocketBotTryRescueTouch (edict_t *liberator, edict_t *prisoner);
 void		PocketBotRescueRegister (edict_t *prisoner);
 void		PocketBotRescueInjectFill (void);	/* top-up to pb_rescue_inject_min */
 void		PocketBotRescueFrame (void);

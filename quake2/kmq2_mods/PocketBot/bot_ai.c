@@ -81,6 +81,7 @@
 #include "bot_procs.h"
 #include "pb_tether.h"
 #include "pb_enemy.h"
+#include "pb_rescue.h"
 
 #include "e_hook.h"	// AJ
 
@@ -537,8 +538,9 @@ void bot_run (edict_t *self)
 	{
 		if (!self->enemy->classname || strcmp(self->enemy->classname, "doppleganger") != 0) //ScarFace- exception for dopplegangers
 		{
-			// PocketBot: allow living Strogg monsters as bot enemies
-			if (!(PocketBotsEnabled() && PocketBotEnemyValid (self->enemy) && (self->enemy->svflags & SVF_MONSTER)))
+			/* Pending captives are map actors — keep them so bots can walk over and free them. */
+			if (!(PocketBotBotRescueEnabled () && PocketBotIsPendingRescue (self->enemy))
+				&& !(PocketBotsEnabled() && PocketBotEnemyValid (self->enemy) && (self->enemy->svflags & SVF_MONSTER)))
 				self->enemy = NULL;
 		}
 	}
@@ -832,11 +834,34 @@ dist = 0;
 			float	enemy_dist = 99999;
 
 			if (self->enemy && self->enemy->health > 0 && !FreezeTagFrozen (self->enemy)
-				&& !FreezeTagSameTeam (self, self->enemy))
+				&& !FreezeTagSameTeam (self, self->enemy)
+				&& !PocketBotIsPendingRescue (self->enemy))
 				enemy_dist = entdist (self, self->enemy);
 			/* Rescue wins unless an enemy is already in grabbing range. */
 			if (enemy_dist > 256)
 				self->enemy = mate;
+		}
+	}
+
+	/* Walk to map captives when squad rescue is enabled. */
+	if (PocketBotBotRescueEnabled () && self->health > 0
+		&& !(self->flags & (FL_POCKETBOT_STOWED | FL_POCKETBOT_CAPTURED
+			| FL_POCKETBOT_ENEMY | FL_POCKETBOT_DORMANT)))
+	{
+		edict_t	*captive = PocketBotRescueTarget (self);
+		if (captive)
+		{
+			float	enemy_dist = 99999;
+			float	captive_dist = entdist (self, captive);
+
+			if (self->enemy && self->enemy->health > 0
+				&& !PocketBotIsPendingRescue (self->enemy)
+				&& !(FreezeTagEnabled () && FreezeTagFrozen (self->enemy)
+					&& FreezeTagSameTeam (self, self->enemy)))
+				enemy_dist = entdist (self, self->enemy);
+			/* Prefer captives unless a fight is already in melee range. */
+			if (enemy_dist > 128 || captive_dist < enemy_dist)
+				self->enemy = captive;
 		}
 	}
 
@@ -962,7 +987,7 @@ dist = 0;
 			self->goalentity = PathToEnt_Node;
 			self->movetarget = NULL;
 		}
-		else	// no path, so abort enemy
+		else if (!PocketBotIsPendingRescue (self->enemy))	// keep seeking captives
 		{
 			self->enemy = NULL;
 		}
@@ -1026,7 +1051,30 @@ dist = 0;
 			&& !FreezeTagSameTeam (self, self->enemy))
 			self->enemy = NULL;
 
-		if (self->enemy && !(FreezeTagEnabled () && FreezeTagFrozen (self->enemy)))
+		/* Free a captive we're standing on — enemy, goal, or nearest seek. */
+		if (PocketBotBotRescueEnabled ())
+		{
+			edict_t	*captive = NULL;
+
+			if (self->enemy && PocketBotIsPendingRescue (self->enemy))
+				captive = self->enemy;
+			else if (self->goalentity && PocketBotIsPendingRescue (self->goalentity))
+				captive = self->goalentity;
+			else
+				captive = PocketBotRescueTarget (self);
+			if (captive && PocketBotTryRescueTouch (self, captive))
+			{
+				if (self->enemy == captive)
+					self->enemy = NULL;
+				if (self->goalentity == captive)
+					self->goalentity = NULL;
+			}
+		}
+		if (self->enemy && PocketBotIsPendingRescue (self->enemy))
+		{
+			/* Still walking in — don't shoot the captive. */
+		}
+		else if (self->enemy && !(FreezeTagEnabled () && FreezeTagFrozen (self->enemy)))
 		{
 			bot_Attack(self);
 		}
@@ -1525,6 +1573,15 @@ botDebugPrint("MoveToGoal: random jump\n");
 		goto got_goal;
 	}
 
+	/* Pending captives outrank items when squad rescue is on. */
+	if (PocketBotBotRescueEnabled () && self->enemy
+		&& PocketBotIsPendingRescue (self->enemy))
+	{
+		goal = self->enemy;
+		self->last_seek_enemy = level.time;
+		goto got_goal;
+	}
+
 	// always head for flag carrier
 	if (self->enemy && !CarryingFlag(self) && CarryingFlag(self->enemy))
 	{
@@ -1921,6 +1978,13 @@ gotvel:
 			{
 				self->goalentity = PathToEnt_Node;
 			}
+			else if (goal == self->enemy && PocketBotIsPendingRescue (goal))
+			{
+				/* Beeline only when the player hull actually fits. A visible
+				   captive around a corner was sending helpers into the wall. */
+				if (visible_fullbox (self, goal))
+					self->goalentity = goal;
+			}
 			else	// no path, so stop looking for this "thing"
 			{
 				if (goal == self->movetarget)
@@ -1933,6 +1997,7 @@ gotvel:
 		}
 		else if ((self->goalentity == self->enemy) &&
 				 !(FreezeTagEnabled () && FreezeTagFrozen (self->enemy) && FreezeTagSameTeam (self, self->enemy)) &&
+				 !PocketBotIsPendingRescue (self->enemy) &&
 				 ((goal_dist = entdist(self->enemy, self)) < BOT_IDEAL_DIST_FROM_ENEMY))
 		{	// in range
 			if (goal_dist < (BOT_IDEAL_DIST_FROM_ENEMY / 2))
@@ -2209,9 +2274,11 @@ static void BotRejectWallGoal (edict_t *self)
 		self->wall_grind_time = 0;
 		return;
 	}
-	/* Strafing a visible opponent into a wall is combat, not a bad route. */
-	if (self->enemy && goal == self->enemy && visible (self, self->enemy)
-		&& entdist (self, self->enemy) < 512)
+	/* A real shot at close range is combat. A wall with no shot is a bad route. */
+	if (self->enemy && goal == self->enemy
+		&& !PocketBotIsPendingRescue (self->enemy)
+		&& PocketBotHasClearShot (self, self->enemy)
+		&& entdist (self, self->enemy) < 256)
 	{
 		self->wall_grind_time = 0;
 		return;
@@ -2232,9 +2299,9 @@ static void BotRejectWallGoal (edict_t *self)
 	start[2] += 32;
 	org[2] += 32;
 	trace = gi.trace (start, VEC_ORIGIN, VEC_ORIGIN, org, self, MASK_SOLID);
-	if (trace.fraction >= 1)
+	if (trace.fraction >= 1 && goal->s.origin[2] > self->s.origin[2] + 24)
 	{
-		/* Head is clear, so the jump check can hop this ledge. */
+		/* Open head and the goal is up — let the jump check hop the ledge. */
 		self->wall_grind_time = 0;
 		return;
 	}

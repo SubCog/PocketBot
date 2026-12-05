@@ -1,6 +1,7 @@
 #include "g_local.h"
 #include "pb_tether.h"
 #include "pb_enemy.h"
+#include "pb_rescue.h"
 #include "bot_procs.h"
 #include "aj_main.h"
 #include "aj_statusbars.h"
@@ -26,7 +27,7 @@ static float	pb_overlap_since[MAX_CLIENTS + 1];
    (they're rare and short). Rail TE crash was a separate colored-trail bug. */
 static int		pb_fx_frame;
 static int		pb_fx_sparks_this_frame;
-#define PB_FX_SPARK_BUDGET	48
+#define PB_FX_SPARK_BUDGET	96
 
 static int PocketBotOverlapIndex (edict_t *bot)
 {
@@ -1038,6 +1039,13 @@ void PocketBotTetherUpdate (edict_t *bot)
 	if (bot->target_ent != human)
 		bot->target_ent = human;
 
+	/* Freeing a captive outranks leash snap-back for the duration of the walk. */
+	if (PocketBotBotRescueEnabled () && PocketBotIsPendingRescue (bot->enemy))
+	{
+		bot->pb_tether_breach_start = 0;
+		return;
+	}
+
 	radius = PocketBotTetherRadius (bot);
 	dist = entdist (bot, human);
 	limit = pb_tether_breach_time ? pb_tether_breach_time->value : 0;
@@ -1614,8 +1622,9 @@ static int PocketBotStowMatching (int filter)
 			continue;
 		if (!PocketBotMatchesFilter (bot, filter))
 			continue;
-		/* First recall gets FX; rest stay quiet to avoid TE floods. */
-		PocketBotStowOne (bot, count == 0);
+		/* Every recalled bot gets a sparkle path into the pocket.
+		   Soft sparkle budget still throttles TE spam across the pack. */
+		PocketBotStowOne (bot, true);
 		count++;
 	}
 	if (count > 0)

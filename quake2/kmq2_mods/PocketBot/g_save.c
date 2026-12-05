@@ -335,6 +335,9 @@ void InitGame (void)
 	bot_auto_skill = gi.cvar ("bot_auto_skill", "0", CVAR_ARCHIVE);
 	bot_drop = gi.cvar ("bot_drop", "", 0);
 	bot_chat = gi.cvar ("bot_chat", "1", CVAR_ARCHIVE);
+	/* Campaign coop: greetings and insults clutter the console. */
+	if (pocketbots->value && bot_chat->value)
+		gi.cvar_set ("bot_chat", "0");
 	bot_optimize = gi.cvar ("bot_optimize", "1200", 0);
 	bot_tarzan = gi.cvar ("bot_tarzan", "0", CVAR_ARCHIVE);
 

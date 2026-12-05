@@ -56,6 +56,7 @@ DEFAULT_PREFS = {
     'pb_leash_level': 3,
     'pb_tether_breach_time': 7,
     'pb_rescue': 1,  # 0 = squad only; map actors stay as the campaign placed them
+    'pb_bot_rescue': 0,  # 1 = companions / freed rescues can free prisoners
     'pb_rescue_lives': 1,
     'pb_rescue_health': 100,  # absolute HP; 0 = invulnerable
     'pb_rescue_inject_min': 1,  # 0 = off; ensure at least N prisoners per map
@@ -238,6 +239,7 @@ def pocketbot_config(prefs: dict, bot_num: int, lithium: dict | None = None) -> 
     leash = max(1, min(10, int(prefs.get('pb_leash_level', 3))))
     breach = max(0, int(prefs.get('pb_tether_breach_time', 7)))
     rescue_on = 1 if int(prefs.get('pb_rescue', 1) or 0) else 0
+    bot_rescue = 1 if int(prefs.get('pb_bot_rescue', 0) or 0) else 0
     lives = max(0, int(prefs.get('pb_rescue_lives', 1)))
     health = max(0, min(9999, int(prefs.get('pb_rescue_health', 100))))
     inject_min = max(0, min(16, int(prefs.get('pb_rescue_inject_min', 1))))
@@ -293,6 +295,7 @@ def pocketbot_config(prefs: dict, bot_num: int, lithium: dict | None = None) -> 
         f'set pb_leash_level {leash}',
         f'set pb_tether_breach_time {breach}',
         f'set pb_rescue {rescue_on}',
+        f'set pb_bot_rescue {bot_rescue}',
         f'set pb_rescue_lives {lives}',
         f'set pb_rescue_health {health}',
         f'set pb_rescue_inject_min {inject_min}',
@@ -342,6 +345,7 @@ def pocketbot_args(exe: Path, mod: str, map_name: str, *, skill: int = 1,
     skill = max(0, min(3, int(skill)))
     bot_num = max(0, min(32, int(bot_num)))
     free_clients = clamp_int(prefs.get('bot_free_clients', 1), 1, 16, 1)
+    bot_rescue = 1 if int(prefs.get('pb_bot_rescue', 0) or 0) else 0
     if dmflags is None:
         dmflags = dmflags_for_prefs(prefs)
     # Prefer explicit pref; keep headroom for reserved humans + squad.
@@ -360,6 +364,7 @@ def pocketbot_args(exe: Path, mod: str, map_name: str, *, skill: int = 1,
         '+set', 'pocketbots', '1',
         '+set', 'bot_num', str(bot_num),
         '+set', 'bot_free_clients', str(free_clients),
+        '+set', 'pb_bot_rescue', str(bot_rescue),
         '+set', 'skill', str(skill),
         '+set', 'dmflags', str(int(dmflags)),
         '+set', 'timelimit', '0',

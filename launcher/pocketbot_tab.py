@@ -246,6 +246,7 @@ class PocketBotTab:
         self.leash_var = tk.StringVar(value=str(self.prefs.get('pb_leash_level', 3)))
         self.breach_var = tk.StringVar(value=str(self.prefs.get('pb_tether_breach_time', 7)))
         self.rescue_enabled_var = tk.IntVar(value=1 if int(self.prefs.get('pb_rescue', 1) or 0) else 0)
+        self.bot_rescue_var = tk.IntVar(value=1 if int(self.prefs.get('pb_bot_rescue', 0) or 0) else 0)
         self.lives_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_lives', 1)))
         self.rhealth_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_health', 100)))
         self.inject_min_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_inject_min', 1)))
@@ -541,6 +542,14 @@ class PocketBotTab:
             text='Off plays straight squad coop. Map actors and prisoners stay as the '
                  'campaign placed them, and no extra prisoners are added.',
             bg=PANEL, fg=MUTED, wraplength=400, justify='left').pack(anchor='w', padx=12, pady=(0, 4))
+        ttk.Checkbutton(
+            settings, text='Allow bots to free prisoners', variable=self.bot_rescue_var,
+            style='Panel.TCheckbutton').pack(anchor='w', padx=12, pady=(2, 2))
+        tk.Label(
+            settings,
+            text='Companions and already-freed rescues walk to captives and free them. '
+                 'You can still free prisoners yourself either way.',
+            bg=PANEL, fg=MUTED, wraplength=400, justify='left').pack(anchor='w', padx=12, pady=(0, 4))
         top = ttk.Frame(settings, style='Panel.TFrame')
         top.pack(fill='x', padx=12, pady=(10, 4))
         ttk.Label(top, text='Min rescues per level', style='PanelMuted.TLabel').grid(
@@ -644,6 +653,7 @@ class PocketBotTab:
         self.leash_var.set(str(self.prefs.get('pb_leash_level', 3)))
         self.breach_var.set(str(self.prefs.get('pb_tether_breach_time', 7)))
         self.rescue_enabled_var.set(1 if int(self.prefs.get('pb_rescue', 1) or 0) else 0)
+        self.bot_rescue_var.set(1 if int(self.prefs.get('pb_bot_rescue', 0) or 0) else 0)
         self.lives_var.set(str(self.prefs.get('pb_rescue_lives', 1)))
         self.rhealth_var.set(str(self.prefs.get('pb_rescue_health', 100)))
         self.inject_min_var.set(str(self.prefs.get('pb_rescue_inject_min', 1)))
@@ -727,6 +737,7 @@ class PocketBotTab:
         prefs['pb_leash_level'] = int(self.leash_var.get() or 3)
         prefs['pb_tether_breach_time'] = int(self.breach_var.get() or 7)
         prefs['pb_rescue'] = 1 if self.rescue_enabled_var.get() else 0
+        prefs['pb_bot_rescue'] = 1 if self.bot_rescue_var.get() else 0
         prefs['pb_rescue_lives'] = int(self.lives_var.get() or 1)
         prefs['pb_rescue_health'] = max(0, min(9999, int(self.rhealth_var.get() or 100)))
         prefs['pb_rescue_inject_min'] = spawn_count(self.inject_min_var.get(), fallback=1, upper=16)

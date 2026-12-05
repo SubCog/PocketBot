@@ -17,11 +17,14 @@ from content_packs import (
     format_bytes,
     format_install_time,
     install_pak,
+    is_hd_texture_pak_name,
+    list_hd_texture_paks,
     lookup_install,
     observed_install,
     placed_path,
     remember_install,
     safe_member,
+    set_hd_texture_pak_enabled,
 )
 
 
@@ -175,6 +178,51 @@ class ExtractTests(unittest.TestCase):
             bad.write_bytes(b'nope')
             with self.assertRaises(ContentPackError):
                 install_pak(bad, root, pocketbot_only=True)
+
+
+class HdTexturePakTests(unittest.TestCase):
+    def test_name_filter_keeps_hires_and_skips_stock(self):
+        self.assertTrue(is_hd_texture_pak_name('q2max_hires_textures.pak'))
+        self.assertTrue(is_hd_texture_pak_name('custom-hi-res.pak'))
+        self.assertFalse(is_hd_texture_pak_name('pak0.pak'))
+        self.assertFalse(is_hd_texture_pak_name('kmq2_pak00.pk3'))
+        self.assertFalse(is_hd_texture_pak_name('maps.pak'))
+
+    def test_toggle_parks_and_restores_without_deleting(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / 'baseq2'
+            pocket = root / 'pocketbot'
+            base.mkdir()
+            pocket.mkdir()
+            payload = b'PACK' + b'\x00' * 8
+            active = base / 'q2max_hires_textures.pak'
+            active.write_bytes(payload)
+            (pocket / 'other_hires.pak').write_bytes(payload)
+            (base / 'pak0.pak').write_bytes(b'stock')
+
+            listed = list_hd_texture_paks(root)
+            self.assertEqual(
+                [(pak.folder, pak.filename, pak.enabled) for pak in listed],
+                [
+                    ('baseq2', 'q2max_hires_textures.pak', True),
+                    ('pocketbot', 'other_hires.pak', True),
+                ],
+            )
+
+            parked = set_hd_texture_pak_enabled(root, 'baseq2', 'q2max_hires_textures.pak', False)
+            self.assertFalse(parked.enabled)
+            self.assertFalse(active.exists())
+            self.assertEqual(parked.path.read_bytes(), payload)
+            observed = ContentPack(
+                'hires', 'Q2Max', 'q2max_hires_textures.pak', len(payload), 'pak', '', '',
+            )
+            self.assertTrue(observed_install(root, 'quake', observed))
+
+            restored = set_hd_texture_pak_enabled(root, 'baseq2', 'q2max_hires_textures.pak', True)
+            self.assertTrue(restored.enabled)
+            self.assertTrue(active.is_file())
+            self.assertEqual(active.read_bytes(), payload)
 
 
 class DownloadTests(unittest.TestCase):
