@@ -448,6 +448,34 @@ def instagib_config_lines(settings: dict) -> list[str]:
     return lines
 
 
+def throwable_grenade_config_lines(settings: dict) -> list[str]:
+    """Hand-grenade throw. Single-weapon always suppresses it.
+
+    The arena checkbox does the same for Default and Customize. Grenade
+    launcher ammo stays when that gun is a starting weapon.
+    """
+    single = is_single_weapon_mode(settings.get('weapon_mode'))
+    option = _truthy_setting(settings.get('no_throw_grenades', 0))
+    if not single and not option:
+        return ['set pb_no_handgrenade "0"']
+    lines = ['set pb_no_handgrenade "1"']
+    keep_ammo = False
+    if single:
+        code = str(settings.get('onegun_weapon', '4'))
+        keep_ammo = WEAPON_ID_TO_KEY.get(code) == 'grenadelauncher'
+        if keep_ammo:
+            amount = ONEGUN_AMMO['grenadelauncher'][1]
+            lines.append(f'set start_grenades "{amount}"')
+            lines.append(f'set sk_start_grenades "{amount}"')
+    elif custom_balance_enabled(settings) and _truthy_setting(
+            settings.get('balance_sk_start_grenadelauncher', 0)):
+        keep_ammo = True
+    if not keep_ammo:
+        lines.append('set start_grenades "0"')
+        lines.append('set sk_start_grenades "0"')
+    return lines
+
+
 def onegun_weapon_code(settings: dict) -> str:
     code = str(settings.get('onegun_weapon', '4'))
     if code not in WEAPON_ID_TO_KEY:

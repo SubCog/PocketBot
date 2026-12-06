@@ -359,6 +359,12 @@ void aj_onegun (int weap)
 		break;
 	}
 
+	/* Hand grenades share the launcher's ammo. Keep that ammo for the
+	   grenade launcher and turn the throw off for every single-weapon match. */
+	if (weap != 6)
+		gi.cvar_forceset ("sk_start_grenades", "0");
+	gi.cvar_forceset ("pb_no_handgrenade", "1");
+
 	aj_replace ("weapon_shotgun", weapon);
 	aj_replace ("weapon_supershotgun", weapon);
 	aj_replace ("weapon_machinegun", weapon);

@@ -53,6 +53,7 @@ DEFAULT_PREFS = {
     'pb_max_deployed_rescue': 4,  # max rescues out at once; extras auto-stow
     'friendly_fire': 0,  # 0 = off (DF_NO_FRIENDLY_FIRE); PocketBot allies use OnSameTeam
     'no_falling_damage': 0,
+    'pb_no_handgrenade': 0,  # 1 = cannot throw grenades; launcher ammo stays
     'pb_leash_level': 3,
     'pb_tether_breach_time': 7,
     'pb_rescue': 1,  # 0 = squad only; map actors stay as the campaign placed them
@@ -274,6 +275,7 @@ def pocketbot_config(prefs: dict, bot_num: int, lithium: dict | None = None) -> 
     rescue_names = str(prefs.get('pb_rescue_names', '')).replace('"', '').replace('\n', ' ').strip()
     human_items = 1 if int(prefs.get('pb_human_items', 1)) else 0
     use_loadouts = 1 if int(prefs.get('apply_loadouts', 1)) else 0
+    no_handgrenade = 1 if int(prefs.get('pb_no_handgrenade', 0) or 0) else 0
     body = [
         '// PocketBot campaign launch (launcher-owned; not a DLL patch).',
         'set pocketbots 1',
@@ -304,6 +306,7 @@ def pocketbot_config(prefs: dict, bot_num: int, lithium: dict | None = None) -> 
         f'set pb_human_items {human_items}',
         f'set pb_carry_default {carry}',
         f'set pb_loadout {use_loadouts}',
+        f'set pb_no_handgrenade {no_handgrenade}',
     ]
     if lithium is None:
         body.extend(lithium_off_lines())
@@ -346,6 +349,7 @@ def pocketbot_args(exe: Path, mod: str, map_name: str, *, skill: int = 1,
     bot_num = max(0, min(32, int(bot_num)))
     free_clients = clamp_int(prefs.get('bot_free_clients', 1), 1, 16, 1)
     bot_rescue = 1 if int(prefs.get('pb_bot_rescue', 0) or 0) else 0
+    no_handgrenade = 1 if int(prefs.get('pb_no_handgrenade', 0) or 0) else 0
     if dmflags is None:
         dmflags = dmflags_for_prefs(prefs)
     # Prefer explicit pref; keep headroom for reserved humans + squad.
@@ -365,6 +369,7 @@ def pocketbot_args(exe: Path, mod: str, map_name: str, *, skill: int = 1,
         '+set', 'bot_num', str(bot_num),
         '+set', 'bot_free_clients', str(free_clients),
         '+set', 'pb_bot_rescue', str(bot_rescue),
+        '+set', 'pb_no_handgrenade', str(no_handgrenade),
         '+set', 'skill', str(skill),
         '+set', 'dmflags', str(int(dmflags)),
         '+set', 'timelimit', '0',

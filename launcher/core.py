@@ -38,6 +38,8 @@ def release_version() -> str:
 
 
 APP_VERSION = release_version()
+# Bump when a release needs map facts the saved records do not have.
+LIBRARY_SCAN_REVISION = 1
 MAP_PATTERN = re.compile(r"^maps/([^/\\]+)\.bsp$", re.IGNORECASE)
 MAP_ID = re.compile(r"^[a-zA-Z0-9_.-]{1,80}$")
 ROUTE_SUFFIXES = (".rt2", ".rt3", ".rtz", ".rte", ".rt")
@@ -785,6 +787,62 @@ class Library:
         self.save()
         return rec.favorite
 
+    def saved_records(self) -> list[MapRecord]:
+        """Installed maps already stored in the registry. Does not read game files."""
+        rows = []
+        for name, raw in self.state["maps"].items():
+            if isinstance(raw, dict) and raw.get("sources"):
+                rows.append(self.record(name))
+        return sorted(rows, key=lambda rec: rec.name)
+
+    def registry_action(self, game_root: Path) -> str:
+        """'ready' draws the saved list. 'stamp' adopts it. 'scan' reads map files."""
+        maps = self.state.get("maps") or {}
+        installed = any(isinstance(raw, dict) and raw.get("sources") for raw in maps.values())
+        if not installed:
+            return "scan"
+        revision = self.state.get("scan_revision")
+        root = self.state.get("scanned_root") or ""
+        if not isinstance(revision, int) or revision < 1 or not root:
+            return "stamp"
+        if revision < LIBRARY_SCAN_REVISION:
+            return "scan"
+        if not _same_folder(str(root), game_root):
+            return "scan"
+        return "ready"
+
+    def adopt_registry(self, game_root: Path) -> None:
+        """Trust the saved map list for this game folder. Does not open map files."""
+        self.state["scan_revision"] = LIBRARY_SCAN_REVISION
+        self.state["scanned_root"] = str(Path(game_root).resolve())
+        self.save()
+
+    def attach_route(self, path: Path, *, active: bool) -> bool:
+        """Record one route file on its map. The caller saves. Returns True if it changed."""
+        try:
+            name = safe_map_name(Path(path).stem)
+        except ValueError:
+            return False
+        raw = self.state["maps"].get(name)
+        if not isinstance(raw, dict) or not raw.get("sources"):
+            return False
+        rec = self.record(name)
+        location = str(Path(path))
+        changed = False
+        if location not in rec.route_files:
+            rec.route_files = sorted([*rec.route_files, location])
+            changed = True
+        if active and location not in rec.route_active_files:
+            rec.route_active_files = sorted([*rec.route_active_files, location])
+            changed = True
+        players = route_default_players(rec.route_files, rec.route_active_files)
+        if players != rec.default_players:
+            rec.default_players = players
+            changed = True
+        if changed:
+            self.update(rec)
+        return changed
+
     def _apply_older_versions(self, names) -> None:
         """Flag older copies when a newer file of the same level is installed."""
         buckets: dict[str, list[str]] = {}
@@ -920,8 +978,19 @@ class Library:
             self.update(rec)
         self._apply_older_versions(found)
         # Do not destroy records for uninstalled maps; they preserve play history.
+        self.state["scan_revision"] = LIBRARY_SCAN_REVISION
+        self.state["scanned_root"] = str(root.resolve())
         self.save()
         return sorted((self.record(n) for n in found), key=lambda r: r.name)
+
+
+def _same_folder(saved: str, game_root: Path) -> bool:
+    try:
+        left = os.path.normcase(str(Path(saved).resolve()))
+        right = os.path.normcase(str(Path(game_root).resolve()))
+    except OSError:
+        return False
+    return left == right
 
 
 def _archive_routes(path: Path) -> list[tuple[str, str]]:
@@ -1633,6 +1702,8 @@ def make_launch_config(settings: dict, *, favorite_hotkey: bool = False) -> str:
     if instagib:
         from balance import instagib_config_lines
         lines.extend(['', *instagib_config_lines(settings)])
+    from balance import throwable_grenade_config_lines
+    lines.extend(['', *throwable_grenade_config_lines(settings)])
     return '\n'.join(lines) + '\n'
 
 

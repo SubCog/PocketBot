@@ -240,6 +240,7 @@ void lithium_initclient (gclient_t *client)
 
 	client->resp.id_state = def_id->value;
 	client->ps.stats[STAT_LITHIUM_RUNE] = CS_TECHNONE;
+	PocketBotStripLooseGrenades (client);
 }
 
 

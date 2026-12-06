@@ -6,6 +6,10 @@
 #define PB_LOADOUT_H
 
 void	PocketBotLoadoutInit (void);
+
+/* pb_no_handgrenade: block the hand throw. Launcher ammo is left alone. */
+int		PocketBotHandGrenadesBlocked (void);
+void	PocketBotStripLooseGrenades (gclient_t *client);
 void	PocketBotLoadoutReload (void);
 void	PocketBotApplyLoadout (gclient_t *client);
 int		PocketBotLoadoutCarryLimit (const char *mapname);

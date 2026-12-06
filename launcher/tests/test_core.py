@@ -5,9 +5,9 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
-from core import (Library, read_pak_map_names, write_launch_files, make_launch_args,
-                  make_launch_config, LogInterpreter, replace_file, arena_skill_level,
-                  arena_skill_label)
+from core import (Library, LIBRARY_SCAN_REVISION, read_pak_map_names, write_launch_files,
+                  make_launch_args, make_launch_config, LogInterpreter, replace_file,
+                  arena_skill_level, arena_skill_label)
 
 class CoreTests(unittest.TestCase):
     def setUp(self):
@@ -29,6 +29,8 @@ class CoreTests(unittest.TestCase):
         (self.root / 'baseq2' / 'pak0.pak').write_bytes(header+entry+b'xx')
         records = self.lib.scan(self.root, 'ultra')
         self.assertEqual({r.name for r in records}, {'q2dm1','coolmap','pak_map'})
+        self.assertEqual(self.lib.state['scan_revision'], LIBRARY_SCAN_REVISION)
+        self.assertTrue(self.lib.state['scanned_root'])
         self.assertTrue(self.lib.record('q2dm1').route_files)
         self.assertEqual(read_pak_map_names(self.root / 'baseq2' / 'pak0.pak'), {'pak_map'})
 
@@ -85,6 +87,41 @@ class CoreTests(unittest.TestCase):
         self.assertIn('set skill "3"', cfg)
         cfg = make_launch_config({'skill': '1'})
         self.assertIn('set skill "1"', cfg)
+
+    def test_saved_registry_skips_a_rescan_until_the_game_folder_changes(self):
+        (self.root / 'baseq2' / 'maps' / 'q2dm1.bsp').write_bytes(b'small')
+        self.lib.scan(self.root, 'ultra')
+        again = Library(self.root / 'state.json')
+        self.assertEqual(again.registry_action(self.root), 'ready')
+        self.assertEqual([rec.name for rec in again.saved_records()], ['q2dm1'])
+        other = self.root / 'other'
+        other.mkdir()
+        self.assertEqual(again.registry_action(other), 'scan')
+
+    def test_existing_library_is_adopted_without_a_revision(self):
+        self.lib.state['maps']['q2dm1'] = {
+            'name': 'q2dm1',
+            'sources': [str(self.root / 'baseq2' / 'maps' / 'q2dm1.bsp')],
+        }
+        self.lib.save()
+        again = Library(self.root / 'state.json')
+        self.assertEqual(again.registry_action(self.root), 'stamp')
+        again.adopt_registry(self.root)
+        self.assertEqual(again.registry_action(self.root), 'ready')
+
+    def test_empty_library_asks_for_a_scan(self):
+        self.assertEqual(self.lib.registry_action(self.root), 'scan')
+
+    def test_attach_route_updates_one_saved_map(self):
+        (self.root / 'baseq2' / 'maps' / 'q2dm1.bsp').write_bytes(b'small')
+        self.lib.scan(self.root, 'ultra')
+        route = self.root / 'ultra' / 'routes' / 'q2dm1.rt3'
+        route.write_bytes(b'not-a-route')
+        self.assertTrue(self.lib.attach_route(route, active=True))
+        saved = self.lib.record('q2dm1')
+        self.assertIn(str(route), saved.route_files)
+        self.assertIn(str(route), saved.route_active_files)
+        self.assertFalse(self.lib.attach_route(self.root / 'ultra' / 'routes' / 'missing.rt3', active=True))
 
     def test_favorite_and_map_log(self):
         log = LogInterpreter({'q2dm1','q2dm2'}, 'q2dm1')

@@ -34,6 +34,7 @@ static pb_loadout_t	pb_global_enemy_kit;
 static qboolean		pb_global_enemy_kit_set;
 static cvar_t		*pb_loadout;
 static cvar_t		*pb_carry_default;
+static cvar_t		*pb_no_handgrenade;
 static qboolean		pb_inventory_carry;
 
 static pb_loadout_t *PocketBotLoadoutFind (const char *mapname);
@@ -535,10 +536,38 @@ void PocketBotLoadoutReload (void)
 	fclose (f);
 }
 
+int PocketBotHandGrenadesBlocked (void)
+{
+	return pb_no_handgrenade && pb_no_handgrenade->value != 0;
+}
+
+void PocketBotStripLooseGrenades (gclient_t *client)
+{
+	gitem_t	*launcher;
+	gitem_t	*grenades;
+	gitem_t	*blaster;
+
+	if (!client || !PocketBotHandGrenadesBlocked ())
+		return;
+	launcher = FindItem ("Grenade Launcher");
+	if (launcher && client->pers.inventory[ITEM_INDEX (launcher)] > 0)
+		return;
+	grenades = FindItem ("Grenades");
+	if (grenades)
+		client->pers.inventory[ITEM_INDEX (grenades)] = 0;
+	if (client->pers.weapon && !Q_stricmp (client->pers.weapon->pickup_name, "Grenades"))
+	{
+		blaster = FindItem ("Blaster");
+		client->newweapon = blaster;
+		client->pers.weapon = blaster;
+	}
+}
+
 void PocketBotLoadoutInit (void)
 {
 	pb_loadout = gi.cvar ("pb_loadout", "1", CVAR_ARCHIVE);
 	pb_carry_default = gi.cvar ("pb_carry_default", "16", CVAR_ARCHIVE);
+	pb_no_handgrenade = gi.cvar ("pb_no_handgrenade", "0", 0);
 	pb_inventory_carry = false;
 	PocketBotLoadoutReload ();
 }
@@ -768,5 +797,6 @@ void PocketBotApplyEnemyLoadout (edict_t *ent)
 		PocketBotLoadoutGrant (ent->client, maplo->enemy_items, maplo->num_enemy_items, maplo->map);
 	else
 		PocketBotLoadoutGrant (ent->client, kit->items, kit->num_items, "enemy");
+	PocketBotStripLooseGrenades (ent->client);
 	lithium_choosestartweap (ent);
 }

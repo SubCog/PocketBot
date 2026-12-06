@@ -105,7 +105,7 @@ from bot_presets import (
     save_preset, scope_choices, stem_for_scope_label, stem_from_display,
     display_name_for_stem,
 )
-from bot_roster import Bot, safe_random_bot, list_installed_skins, write_bot_config
+from bot_roster import Bot, safe_random_bot, list_installed_skins, read_skin_cache, write_bot_config, write_skin_cache
 from bot_selection_panel import BotSelectionPanel
 from challenge_campaign import ChallengeCampaign
 from content_packs import (
@@ -169,6 +169,7 @@ DEFAULTS = {
     'timelimit': '15', 'fraglimit': '30', 'ctffraglimit': '150', 'dmflags': '0',
     'freeze_rounds': '5',
     'game_type': 'Free-for-all deathmatch', 'use_runes': 0, 'instagib': 0,
+    'no_throw_grenades': 0,
     'queue_random': 0, 'weapon_mode': WEAPON_MODE_DEFAULT, 'onegun_weapon': '4', 'use_replacelist': 0, 'replace_file': 'replace.lst',
     'route_extra_paths': '',
     'share_routes': 1,
@@ -799,11 +800,11 @@ class ContentPackDialog:
         if not exe.is_file():
             return
         if 'players' in keys:
-            self.app._refresh_installed_bots(exe.parent, mod)
+            self.app._refresh_installed_bots(exe.parent, mod, force=True)
             if hasattr(self.app, 'pocketbot_tab'):
                 self.app.pocketbot_tab.scan_skins()
         if 'maps' in keys and (exe.parent / mod).is_dir():
-            self.app.scan()
+            self.app.scan(background=True)
 
     def _end_run(self):
         self._cancel = None
@@ -846,6 +847,20 @@ class ContentPackDialog:
             self.detail.set('Cancelling…')
 
 
+def _route_is_active(root: Path, path: Path) -> bool:
+    """True when the route sits in baseq2 or the PocketBot mod, where the game can load it."""
+    try:
+        resolved = os.path.normcase(str(Path(path).resolve()))
+        base = os.path.normcase(str(Path(root).resolve()))
+    except OSError:
+        return False
+    for name in ('baseq2', 'pocketbot'):
+        folder = os.path.normcase(str(Path(base) / name))
+        if resolved == folder or resolved.startswith(folder + os.sep):
+            return True
+    return False
+
+
 class Launcher(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -867,6 +882,13 @@ class Launcher(tk.Tk):
         self.selected_map = ''
         self.detail_source = 'library'
         self._ignore_select = False
+        self._map_page_rows: list = []
+        self._map_page_shown = 0
+        self._map_filling = False
+        self._route_notes: list[Path] = []
+        self._route_note_after = None
+        self._scan_running = False
+        self._scan_done_callbacks: list = []
         self.installed_skins = []
         self.match_bots: list[Bot] = []
         self.match_model_bots: list[Bot] = []
@@ -1344,7 +1366,7 @@ class Launcher(tk.Tk):
         self.vars['route_extra_paths'] = tk.StringVar()
         ttk.Button(route_add,text='Route folders…',command=self._manage_route_folders).pack(side='left')
         ttk.Label(route_add,text='Includes mod folders and Yamagi user data',style='PanelMuted.TLabel').pack(side='left',padx=8)
-        ttk.Button(route_add, text='Scan maps', command=self.scan).pack(side='right')
+        ttk.Button(route_add, text='Scan maps', command=lambda: self.scan(background=True)).pack(side='right')
         tree_frame = ttk.Frame(left, style='Panel.TFrame')
         tree_frame.pack(fill='both', expand=True, padx=12)
         self.map_tree = ttk.Treeview(tree_frame, show='headings', selectmode='extended', columns=('map','type','players','route','played','star'), height=10)
@@ -1354,11 +1376,14 @@ class Launcher(tk.Tk):
         self.map_tree.tag_configure('even', background=PANEL)
         self.map_tree.tag_configure('odd', background=PANEL2)
         self.map_tree.pack(side='left', fill='both', expand=True)
-        yscroll = ttk.Scrollbar(tree_frame, orient='vertical', command=self.map_tree.yview)
-        self.map_tree.configure(yscrollcommand=yscroll.set)
+        yscroll = ttk.Scrollbar(tree_frame, orient='vertical', command=self._map_yview)
+        self._map_scroll = yscroll
+        self.map_tree.configure(yscrollcommand=self._map_yscroll)
         yscroll.pack(side='right', fill='y')
         self.map_tree.bind('<<TreeviewSelect>>', self._select_map)
         self.map_tree.bind('<Double-1>', lambda _e: self.add_selected())
+        self.map_tree.bind('<MouseWheel>', self._map_wheel)
+        self.map_tree.bind('<Configure>', self._map_configured)
         self._library_cover = LoadingCover(tree_frame, 'Loading maps…')
         self._library_cover.show()
         buttons = ttk.Frame(left, style='Panel.TFrame')
@@ -1626,7 +1651,7 @@ class Launcher(tk.Tk):
                 self.pocketbot_tab.release_loading()
         if exe_ok:
             self._startup_steps += 1
-            self.scan(background=True, on_done=self._startup_step_done)
+            self._open_saved_library(on_done=self._startup_step_done)
         else:
             self._hide_library_loading()
             if hasattr(self, 'match_panel'):
@@ -1745,11 +1770,20 @@ class Launcher(tk.Tk):
         dialog = KMQuake2Dialog(self, folder)
         self.wait_window(dialog.window)
 
-    def _refresh_installed_bots(self, root, mod):
-        try:
-            self.installed_skins = list_installed_skins(root, mod)
-        except OSError:
-            self.installed_skins = []
+    def _refresh_installed_bots(self, root, mod, *, force: bool = False):
+        data_dir = self.lib.state_path.parent
+        skins = None if force else read_skin_cache(data_dir, root)
+        if skins is None:
+            try:
+                skins = list_installed_skins(root, mod)
+            except OSError:
+                skins = []
+            else:
+                try:
+                    write_skin_cache(data_dir, root, skins)
+                except OSError:
+                    pass
+        self.installed_skins = skins
         self._skins_scanned = True
         self._match_skins_dirty = True
         if self._bots_tab_visible():
@@ -1931,8 +1965,10 @@ class Launcher(tk.Tk):
         def work():
             error = None
             skins: list[str] = []
+            data_dir = self.lib.state_path.parent
             try:
                 skins = list_installed_skins(root, mod)
+                write_skin_cache(data_dir, root, skins)
             except OSError as exc:
                 error = str(exc)
             self.after(0, lambda s=skins, e=error: self._apply_match_skins(s, e, on_done))
@@ -2830,8 +2866,18 @@ class Launcher(tk.Tk):
             width=max(12, min(max(len(item) for item in onegun_values) + 1, 36)))
         self.onegun_choice.pack(anchor='w', padx=15, pady=(0, 5))
         self.onegun_choice.bind('<<ComboboxSelected>>', self._on_onegun_weapon_changed)
-        tk.Label(self._onegun_box, text='This match uses only this weapon. Other map guns become this one.',
+        tk.Label(self._onegun_box, text='This match uses only this weapon. Other map guns become this one. Throwable grenades stay out.',
                  bg=PANEL, fg=YELLOW, justify='left', wraplength=640).pack(anchor='w', padx=15, pady=(0, 8))
+        self._no_throw_box = tk.Frame(rules, bg=PANEL)
+        self.vars['no_throw_grenades'] = tk.IntVar()
+        self._no_throw_check = ttk.Checkbutton(
+            self._no_throw_box, text='No throwable grenades', variable=self.vars['no_throw_grenades'],
+            style='Panel.TCheckbutton', command=self.save_settings)
+        self._no_throw_check.pack(anchor='w', padx=15, pady=(0, 2))
+        tk.Label(self._no_throw_box,
+                 text='Hand grenades cannot be thrown. A grenade launcher still uses its ammo. Single-weapon matches always leave throwable grenades out.',
+                 bg=PANEL, fg=MUTED, justify='left', wraplength=640).pack(anchor='w', padx=15, pady=(0, 10))
+        self._no_throw_box.pack(fill='x')
 
     def _update_onegun_state(self):
         mode = str(self.vars['weapon_mode'].get()) if self.vars.get('weapon_mode') else ''
@@ -2841,6 +2887,8 @@ class Launcher(tk.Tk):
                 self._onegun_box.pack(fill='x', pady=(0, 8))
             else:
                 self._onegun_box.pack_forget()
+        if hasattr(self, '_no_throw_box'):
+            self._no_throw_box.pack(fill='x')
         if hasattr(self, '_arsenal_custom'):
             if mode == WEAPON_MODE_CUSTOM:
                 self._arsenal_custom.pack(fill='both', expand=True)
@@ -3078,7 +3126,7 @@ class Launcher(tk.Tk):
                 self.pocketbot_tab.mod_var.set('pocketbot')
                 self.pocketbot_tab.refresh_mod_choices()
             self._sync_gear_summaries()
-            self.scan()
+            self.scan(background=True)
 
     def _load_settings(self):
         user = self.lib.state.get('settings', {})
@@ -3215,7 +3263,7 @@ class Launcher(tk.Tk):
             paths=[x.strip() for x in box.get('1.0','end').splitlines() if x.strip()]
             self.vars['route_extra_paths'].set(';'.join(dict.fromkeys(paths)))
             popup.destroy()
-            self.scan()
+            self.scan(background=True)
         ttk.Button(buttons,text='Add folder…',command=add_dir).pack(side='left')
         ttk.Button(buttons,text='Save and rescan',command=save).pack(side='right')
 
@@ -3225,7 +3273,7 @@ class Launcher(tk.Tk):
         existing = [v.strip() for v in self.vars['route_extra_paths'].get().split(';') if v.strip()]
         if folder not in existing: existing.append(folder)
         self.vars['route_extra_paths'].set(';'.join(existing))
-        self.scan()
+        self.scan(background=True)
 
     def show_route_locations(self):
         if not self.selected_map: return
@@ -3246,6 +3294,47 @@ class Launcher(tk.Tk):
         if not rec.route_files: area.insert('end', 'No matching routes found. Click + Route folder to include other collections.\n')
         area.configure(state='disabled')
 
+    def _open_saved_library(self, on_done=None):
+        """Show the registry. Read map files only when that list is missing or stale."""
+        exe = Path(self.vars['exe'].get().strip())
+        if not exe.is_file():
+            self._hide_library_loading()
+            if on_done:
+                on_done()
+            return
+        root = exe.parent
+        action = self.lib.registry_action(root)
+        if action == 'stamp':
+            try:
+                self.lib.adopt_registry(root)
+            except OSError:
+                action = 'scan'
+            else:
+                action = 'ready'
+        if action == 'ready':
+            self._present_saved_records()
+            if on_done:
+                on_done()
+            return
+        self.scan(background=True, on_done=on_done)
+
+    def _present_saved_records(self):
+        self.records = self.lib.saved_records()
+        self.refresh_maps()
+        self.refresh_queue()
+        self._refresh_authors()
+        if hasattr(self, 'pocketbot_tab'):
+            self.pocketbot_tab.mod_var.set('pocketbot')
+            self.pocketbot_tab.refresh_mod_choices(reload_files=False)
+        self._refresh_player_filter()
+        self._hide_library_loading()
+        hidden = sum(1 for rec in self.records if rec.obsolete and not rec.keep_version)
+        older_note = f' {hidden} older versions hidden.' if hidden else ''
+        self.status(
+            f'{len(self.records)} maps in the library.{older_note} '
+            'Scan maps to look for new files.'
+        )
+
     def scan(self, *, background: bool = False, on_done=None):
         self.save_detail(silent=True)
         exe = Path(self.vars['exe'].get().strip())
@@ -3264,10 +3353,15 @@ class Launcher(tk.Tk):
             if on_done:
                 on_done()
             return
+        if self._scan_running:
+            if on_done:
+                self._scan_done_callbacks.append(on_done)
+            return
         try:
             extra = [Path(s.strip()) for s in self.vars['route_extra_paths'].get().split(';') if s.strip()]
         except (AttributeError, tk.TclError):
             extra = []
+        self._scan_running = True
         self._show_library_loading()
         if not background:
             try:
@@ -3276,15 +3370,19 @@ class Launcher(tk.Tk):
                 pass
 
         def finish(records, error):
+            callbacks = [on_done, *self._scan_done_callbacks]
+            self._scan_done_callbacks = []
             try:
                 if error is not None:
                     messagebox.showerror('Scan failed', str(error))
                 else:
                     self._apply_scanned_records(records, root, mod)
             finally:
+                self._scan_running = False
                 self._hide_library_loading()
-                if on_done:
-                    on_done()
+                for callback in callbacks:
+                    if callback:
+                        callback()
 
         if background:
             def work():
@@ -3642,12 +3740,11 @@ class Launcher(tk.Tk):
 
     def refresh_maps(self):
         chosen = self.selected_map
+        self._map_page_rows = self._filtered()
+        self._map_page_shown = 0
         self.map_tree.delete(*self.map_tree.get_children())
-        for index, r in enumerate(self._filtered()):
-            route = ('In active mod' if r.route_active_files else
-                     'Elsewhere' if r.route_files else 'Missing')
-            players = f'{r.default_players} duel' if is_duel_count(r.default_players) else (str(r.default_players) if r.default_players else '')
-            self.map_tree.insert('', 'end', iid=r.name, values=(r.name,effective_map_type(r),players,route,r.played_count,'★' if r.favorite else ''), tags=('even' if index % 2 == 0 else 'odd',))
+        self._append_map_rows(120)
+        self.after_idle(self._map_fill_if_near_end)
         if self.detail_source != 'queue' and chosen and self.map_tree.exists(chosen):
             self._ignore_select = True
             try:
@@ -3655,6 +3752,72 @@ class Launcher(tk.Tk):
             finally:
                 self._ignore_select = False
         self.summary_label.configure(text=self._library_summary())
+
+    def _append_map_rows(self, count: int) -> None:
+        rows = self._map_page_rows
+        start = self._map_page_shown
+        end = min(len(rows), start + max(0, count))
+        for index in range(start, end):
+            record = rows[index]
+            route = ('In active mod' if record.route_active_files else
+                     'Elsewhere' if record.route_files else 'Missing')
+            players = (f'{record.default_players} duel' if is_duel_count(record.default_players)
+                       else (str(record.default_players) if record.default_players else ''))
+            self.map_tree.insert(
+                '', 'end', iid=record.name,
+                values=(
+                    record.name, effective_map_type(record), players, route,
+                    record.played_count, '★' if record.favorite else '',
+                ),
+                tags=('even' if index % 2 == 0 else 'odd',),
+            )
+        self._map_page_shown = end
+
+    def _map_yview(self, *args):
+        self.map_tree.yview(*args)
+        self._map_fill_if_near_end()
+
+    def _map_yscroll(self, first, last):
+        if getattr(self, '_map_scroll', None) is not None:
+            self._map_scroll.set(first, last)
+        try:
+            near_end = float(last) >= 0.92
+        except (TypeError, ValueError):
+            near_end = False
+        if near_end:
+            self._map_fill_if_near_end()
+
+    def _map_wheel(self, _event):
+        self.after_idle(self._map_fill_if_near_end)
+
+    def _map_configured(self, _event):
+        self.after_idle(self._map_fill_if_near_end)
+
+    def _map_fill_if_near_end(self):
+        rows = getattr(self, '_map_page_rows', ())
+        if self._map_filling or self._map_page_shown >= len(rows):
+            return
+        try:
+            height = self.map_tree.winfo_height()
+            _top, bottom = self.map_tree.yview()
+        except tk.TclError:
+            return
+        # A withdrawn or not-yet-laid-out tree reports the whole list as visible.
+        if height < 40:
+            return
+        if self._map_page_shown and bottom < 0.92:
+            return
+        self._map_filling = True
+        try:
+            self._append_map_rows(120)
+        finally:
+            self._map_filling = False
+        if self._map_page_shown < len(rows):
+            try:
+                if self.map_tree.winfo_height() >= 40 and self.map_tree.yview()[1] >= 0.92:
+                    self.after_idle(self._map_fill_if_near_end)
+            except tk.TclError:
+                return
 
     def refresh_queue(self):
         chosen = self.selected_map if self.detail_source == 'queue' else ''
@@ -4321,12 +4484,11 @@ class Launcher(tk.Tk):
             pass
 
     def _on_launched_process_exit(self, exit_code):
-        """Hand the exit to Challenge or PocketBot, then refresh the map library.
+        """Hand the exit to Challenge or PocketBot and record routes from this session.
 
-        The results dialog runs a nested Tk loop. Scanning the library or
-        opening another dialog from that loop closes the launcher on Windows,
-        so the scan waits until the results window has returned.
+        The map table stays on the registry. Leaving a match does not open BSP files.
         """
+        self._apply_session_routes()
         if hasattr(self, 'route_sync'):
             self.route_sync.share_session()
         if self.challenge_campaign.awaiting_result:
@@ -4337,7 +4499,6 @@ class Launcher(tk.Tk):
             and getattr(self.pocketbot_tab, '_campaign_watch', None)
         ):
             self.after(100, self.pocketbot_tab.poll_campaign_result)
-        self.after(100, self.scan)
 
     def _finish_challenge(self, code):
         try:
@@ -4347,10 +4508,64 @@ class Launcher(tk.Tk):
                 self.status(f'Challenge results could not be shown ({exc}).')
             except tk.TclError:
                 pass
+
+    def note_route_file(self, path: Path) -> None:
+        """Queue one downloaded or saved route. Several can land before a single save."""
+        self._route_notes.append(Path(path))
+        if self._route_note_after is not None:
+            return
         try:
-            self.after(200, self.scan)
+            self._route_note_after = self.after(150, self._flush_route_notes)
         except tk.TclError:
-            pass
+            self._flush_route_notes()
+
+    def _flush_route_notes(self) -> None:
+        self._route_note_after = None
+        paths = self._route_notes
+        self._route_notes = []
+        if self._remember_routes(paths):
+            self.refresh_maps()
+
+    def _apply_session_routes(self) -> None:
+        sync = getattr(self, 'route_sync', None)
+        if sync is None:
+            return
+        if self._remember_routes(sync.session_route_files()):
+            self.refresh_maps()
+
+    def _remember_routes(self, paths) -> bool:
+        root = self._game_root()
+        changed = False
+        names = []
+        for path in paths:
+            active = root is not None and _route_is_active(root, path)
+            if self.lib.attach_route(path, active=active):
+                changed = True
+                names.append(Path(path).stem.lower())
+        if not changed:
+            return False
+        try:
+            self.lib.save()
+        except OSError:
+            return False
+        wanted = set(names)
+        for existing in self.records:
+            if existing.name not in wanted:
+                continue
+            current = self.lib.record(existing.name)
+            existing.route_files = list(current.route_files)
+            existing.route_active_files = list(current.route_active_files)
+            existing.default_players = current.default_players
+        return True
+
+    def _game_root(self) -> Path | None:
+        raw = self.vars.get('exe')
+        if raw is None:
+            return None
+        exe = Path(raw.get().strip())
+        if not exe.is_file():
+            return None
+        return exe.parent
 
     def _on_close(self):
         self.save_detail(silent=True)

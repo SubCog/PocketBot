@@ -502,28 +502,40 @@ class RouteSync:
             return [self._session_dir]
         return []
 
-    def share_session(self) -> None:
+    def session_route_files(self) -> list[Path]:
+        """Route files written since this match started. Empty when no match was launched."""
         mark = self._session_mark
-        folders = [folder for folder in self._share_folders() if folder.is_dir()]
-        if not self.enabled() or not folders:
-            return
-        names = []
-        for folder in folders:
+        if mark <= 0:
+            return []
+        found: list[Path] = []
+        seen: set[str] = set()
+        for folder in self._share_folders():
+            if not folder.is_dir():
+                continue
             try:
                 entries = list(folder.iterdir())
             except OSError:
                 continue
             for path in entries:
-                if not path.is_file():
-                    continue
-                if path.suffix.lower() not in ('.rt3', '.rtz'):
+                if not path.is_file() or path.suffix.lower() not in ('.rt3', '.rtz'):
                     continue
                 try:
                     if path.stat().st_mtime + 1 < mark:
                         continue
-                    names.append(path.stem)
+                    key = str(path.resolve()).casefold()
                 except OSError:
                     continue
+                if key in seen:
+                    continue
+                seen.add(key)
+                found.append(path)
+        return found
+
+    def share_session(self) -> None:
+        folders = [folder for folder in self._share_folders() if folder.is_dir()]
+        if not self.enabled() or not folders:
+            return
+        names = [path.stem for path in self.session_route_files()]
         unique = []
         seen = set()
         for name in names:
@@ -633,6 +645,7 @@ class RouteSync:
             result = install_shared_route(save_dir, name, body)
             if result == 'installed':
                 self._status(f'Synced route for {name}.')
+                self._remember_route(save_dir / f'{name}.rt3')
         if upload and local is not None and local_data is not None and route_rank(local) > route_rank(remote):
             return self._upload(name, local_data)
         return result
@@ -761,9 +774,20 @@ class RouteSync:
                         continue
                     if install_shared_route(folder, name, data) == 'installed':
                         installed += 1
+                        self._remember_route(folder / f'{name}.rt3')
         except zipfile.BadZipFile:
             return 0
         return installed
+
+    def _remember_route(self, path: Path) -> None:
+        """Tell the launcher a route file landed, on the UI thread."""
+        note = getattr(self.app, 'note_route_file', None)
+        if note is None:
+            return
+        try:
+            self.app.after(0, lambda p=Path(path): note(p))
+        except Exception:
+            return
 
     def _status(self, text: str) -> None:
         """Queue a status line. Background threads must not call into Tk."""

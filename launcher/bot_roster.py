@@ -7,11 +7,16 @@ from __future__ import annotations
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from datetime import datetime
+import json
+import os
 import random
 import re
 import shutil
 import struct
 import zipfile
+
+# Bump when a release needs a different skin listing than the saved file.
+SKIN_LIST_REVISION = 1
 
 BOT_ROW = re.compile(r'^\s*(#\s*)?"([^"\r\n]{1,60})"\s+"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)(?:\s+(-?\d+))?\s*(?:\r?\n)?$')
 SECTION = re.compile(r'^\s*\[[^\]\r\n]+\]\s*$', re.I)
@@ -129,6 +134,40 @@ def generate_for_skins(skins: list[str], existing: list[Bot], rng=None) -> list[
         used_skins.add(skin.casefold())
         created.append(bot)
     return created
+
+def skin_cache_file(data_dir: Path) -> Path:
+    return Path(data_dir) / 'skins.json'
+
+
+def read_skin_cache(data_dir: Path, game_root: Path) -> list[str] | None:
+    """Saved skin list for this game folder, or None when it must be rebuilt."""
+    try:
+        data = json.loads(skin_cache_file(data_dir).read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or data.get('revision') != SKIN_LIST_REVISION:
+        return None
+    saved = str(data.get('game_root') or '')
+    try:
+        same = os.path.normcase(str(Path(saved).resolve())) == os.path.normcase(str(Path(game_root).resolve()))
+    except OSError:
+        return None
+    skins = data.get('skins')
+    if not same or not isinstance(skins, list):
+        return None
+    return [str(skin) for skin in skins]
+
+
+def write_skin_cache(data_dir: Path, game_root: Path, skins: list[str]) -> None:
+    path = skin_cache_file(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        'revision': SKIN_LIST_REVISION,
+        'game_root': str(Path(game_root).resolve()),
+        'skins': list(skins),
+    }
+    path.write_text(json.dumps(payload), encoding='utf-8')
+
 
 def list_installed_skins(root: Path, mod: str) -> list[str]:
     """Find installed player model/skin pairs in loose folders and PAK/PK3 files.

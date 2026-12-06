@@ -66,6 +66,38 @@ class OneGunTests(unittest.TestCase):
         self.assertIn('set weapon_respawn "7"', text)
         self.assertIn('set use_onegun "0"', text)
 
+    def test_single_weapon_drops_throwable_grenades(self):
+        d = {'weapon_mode': 'Single-weapon', 'onegun_weapon': '7',
+             'balance_profile': PROFILE_CLASSIC, 'balance_enabled': 0}
+        text = make_launch_config(d)
+        self.assertIn('set pb_no_handgrenade "1"', text)
+        self.assertIn('set sk_start_grenades "0"', text)
+        self.assertIn('set start_grenades "0"', text)
+
+    def test_single_weapon_grenade_launcher_keeps_launcher_ammo(self):
+        d = {'weapon_mode': 'Single-weapon', 'onegun_weapon': '6',
+             'balance_profile': PROFILE_048, 'balance_enabled': 0}
+        text = make_launch_config(d)
+        self.assertIn('set pb_no_handgrenade "1"', text)
+        self.assertIn('set sk_start_grenades "35"', text)
+        self.assertNotIn('set sk_start_grenades "0"', text)
+
+    def test_arena_option_suppresses_throwable_grenades(self):
+        d = balanced_starters_preset()
+        d['weapon_mode'] = 'Default Arsenal'
+        d['no_throw_grenades'] = 1
+        text = make_launch_config(d)
+        self.assertIn('set pb_no_handgrenade "1"', text)
+        self.assertIn('set sk_start_grenades "0"', text)
+
+    def test_arena_option_off_leaves_starting_grenades(self):
+        d = balanced_starters_preset()
+        d['weapon_mode'] = 'Default Arsenal'
+        d['no_throw_grenades'] = 0
+        text = make_launch_config(d)
+        self.assertIn('set pb_no_handgrenade "0"', text)
+        self.assertNotIn('set sk_start_grenades "0"', text)
+
     def test_legacy_one_gun_label_still_writes_the_single_weapon_kit(self):
         d = {'weapon_mode': 'One-gun challenge', 'onegun_weapon': '7',
              'balance_profile': PROFILE_CLASSIC, 'balance_enabled': 0}

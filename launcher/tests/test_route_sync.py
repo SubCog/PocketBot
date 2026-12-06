@@ -1,5 +1,6 @@
 """Route file parsing and the choice to keep the richer copy."""
 import base64
+import os
 import struct
 import unittest
 import zipfile
@@ -9,6 +10,7 @@ from tempfile import TemporaryDirectory
 from route_sync import (
     route_sync_line,
     RouteParseError,
+    RouteSync,
     game_route_dirs,
     install_shared_route,
     local_route,
@@ -149,6 +151,25 @@ class FolderChoiceTests(unittest.TestCase):
         body = route_upload_body(raw)
         self.assertNotIn(0, body)
         self.assertEqual(base64.b64decode(body), raw)
+
+
+class SessionRouteTests(unittest.TestCase):
+    def test_only_files_written_after_launch_are_listed(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            old = folder / 'q2dm1.rt3'
+            new = folder / 'q2dm2.rt3'
+            old.write_bytes(b'old')
+            new.write_bytes(b'new')
+            os.utime(old, (1000, 1000))
+            os.utime(new, (2000, 2000))
+            sync = RouteSync(type('App', (), {'vars': {}, 'after': lambda *a, **k: None})())
+            sync._session_dir = folder
+            sync._session_mark = 1500
+            names = {path.name for path in sync.session_route_files()}
+            self.assertEqual(names, {'q2dm2.rt3'})
+            sync._session_mark = 0
+            self.assertEqual(sync.session_route_files(), [])
 
 
 class SyncLineTests(unittest.TestCase):

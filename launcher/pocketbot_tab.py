@@ -16,7 +16,7 @@ from bot_presets import (
 )
 from bot_roster import (
     Bot, STOCK, list_installed_skins, write_bot_config, generate_for_skins, apply_skin_names,
-    coerce_skin_list,
+    coerce_skin_list, read_skin_cache, write_skin_cache,
 )
 from bot_selection_panel import BotSelectionPanel
 from loading_cover import LoadingCover
@@ -58,8 +58,8 @@ MAX_SAVED_ROLE_SKINS = 256
 MAX_COMPANIONS_STORED = 400
 
 
-def read_mod_files(game_root: Path, mod: str) -> tuple[LoadoutDocument, set[str], list[str]]:
-    """Read loadouts, rescue marks, and installed skins. No Tk calls."""
+def read_loadouts_and_rescues(game_root: Path, mod: str) -> tuple[LoadoutDocument, set[str]]:
+    """Read loadouts and which of those maps have prisoners. No Tk calls."""
     doc = LoadoutDocument()
     cfg = game_root / mod / 'loadouts.cfg'
     if cfg.is_file():
@@ -68,8 +68,13 @@ def read_mod_files(game_root: Path, mod: str) -> tuple[LoadoutDocument, set[str]
     maps = doc.all_maps()
     if maps:
         rescue = {name.casefold() for name in find_rescue_maps(game_root, mod, maps)}
-    skins = list_installed_skins(game_root, mod)
-    return doc, rescue, skins
+    return doc, rescue
+
+
+def read_mod_files(game_root: Path, mod: str) -> tuple[LoadoutDocument, set[str], list[str]]:
+    """Read loadouts, rescue marks, and installed skins. No Tk calls."""
+    doc, rescue = read_loadouts_and_rescues(game_root, mod)
+    return doc, rescue, list_installed_skins(game_root, mod)
 
 
 def is_ctf_skin(skin: str) -> bool:
@@ -237,6 +242,7 @@ class PocketBotTab:
         self.apply_loadouts_var = tk.IntVar(value=1 if int(self.prefs.get('apply_loadouts', 1)) else 0)
         self.friendly_fire_var = tk.IntVar(value=int(self.prefs.get('friendly_fire', 0)))
         self.no_falling_var = tk.IntVar(value=int(self.prefs.get('no_falling_damage', 0)))
+        self.no_handgrenade_var = tk.IntVar(value=1 if int(self.prefs.get('pb_no_handgrenade', 0) or 0) else 0)
         self.maxclients_var = tk.StringVar(value=str(self.prefs.get('maxclients', 32)))
         self.free_clients_var = tk.StringVar(value=str(self.prefs.get('bot_free_clients', 1)))
         self.max_deployed_squad_var = tk.StringVar(
@@ -402,6 +408,11 @@ class PocketBotTab:
                         style='Panel.TCheckbutton').pack(anchor='w', padx=12, pady=3)
         ttk.Checkbutton(rules, text='No falling damage', variable=self.no_falling_var,
                         style='Panel.TCheckbutton').pack(anchor='w', padx=12, pady=3)
+        ttk.Checkbutton(rules, text='No throwable grenades', variable=self.no_handgrenade_var,
+                        style='Panel.TCheckbutton', command=self.save_prefs).pack(anchor='w', padx=12, pady=3)
+        tk.Label(rules,
+                 text='Hand grenades cannot be thrown. A kit that includes a grenade launcher still gets grenade ammo.',
+                 bg=PANEL, fg=MUTED, wraplength=280, justify='left').pack(anchor='w', padx=12, pady=(0, 4))
         tk.Label(rules, text='CLIENT SLOTS', bg=PANEL, fg=INK,
                  font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(12, 6))
         slots = ttk.Frame(rules, style='Panel.TFrame')
@@ -475,6 +486,21 @@ class PocketBotTab:
         tk.Label(parent, text=description, bg=PANEL, fg=MUTED, wraplength=400,
                  justify='left').pack(anchor='w', padx=12, pady=(0, 8))
 
+    def _tether_block(self, parent, level_var: tk.StringVar, note: str):
+        """Level plus breach time, same fields on Squad and Enemy bots."""
+        tk.Label(parent, text='TETHER', bg=PANEL, fg=INK,
+                 font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(8, 6))
+        grid = ttk.Frame(parent, style='Panel.TFrame')
+        grid.pack(fill='x', padx=12, pady=(0, 10))
+        for i, (label, var) in enumerate((
+            ('Tether level (1–10)', level_var),
+            ('Tether breach seconds', self.breach_var),
+        )):
+            ttk.Label(grid, text=label, style='PanelMuted.TLabel').grid(row=i, column=0, sticky='w', pady=3)
+            ttk.Entry(grid, textvariable=var, width=8).grid(row=i, column=1, sticky='w', padx=8, pady=3)
+        tk.Label(parent, text=note, bg=PANEL, fg=MUTED, wraplength=400,
+                 justify='left').pack(anchor='w', padx=12, pady=(0, 12))
+
     def _build_squad_page(self, page: ttk.Frame):
         settings, right = self._role_page_shell(page)
         self._role_intro(
@@ -501,18 +527,8 @@ class PocketBotTab:
         self._skill_row(
             settings, 'Squad skill', self.squad_skill_var,
             hint='How hard your companions fight.')
-        tk.Label(settings, text='TETHER', bg=PANEL, fg=INK,
-                 font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(8, 6))
-        grid = ttk.Frame(settings, style='Panel.TFrame')
-        grid.pack(fill='x', padx=12, pady=(0, 10))
-        for i, (label, var) in enumerate((
-            ('Tether level (1–10)', self.leash_var),
-            ('Tether breach seconds', self.breach_var),
-        )):
-            ttk.Label(grid, text=label, style='PanelMuted.TLabel').grid(row=i, column=0, sticky='w', pady=3)
-            ttk.Entry(grid, textvariable=var, width=8).grid(row=i, column=1, sticky='w', padx=8, pady=3)
-        tk.Label(settings, text='+ and - adjust the tether in-game.',
-                 bg=PANEL, fg=MUTED, wraplength=400, justify='left').pack(anchor='w', padx=12, pady=(0, 12))
+        self._tether_block(
+            settings, self.leash_var, '+ and - adjust the tether in-game.')
 
         panel = self._attach_selection_panel(
             right, 'squad', scope_var=self.scope_var,
@@ -594,7 +610,6 @@ class PocketBotTab:
         grid.pack(fill='x', padx=12, pady=(0, 8))
         for i, (label, var) in enumerate((
             ('Enemy count (0=none)', self.enemy_num_var),
-            ('Tether level (1–10)', self.enemy_leash_var),
             ('Lives (0=unlimited)', self.enemy_lives_var),
             ('Health (0=invuln, max 9999)', self.enemy_health_var),
         )):
@@ -604,6 +619,9 @@ class PocketBotTab:
         self._skill_row(
             settings, 'Enemy skill', self.enemy_skill_var,
             hint='How hard the hostile bots fight.')
+        self._tether_block(
+            settings, self.enemy_leash_var,
+            'Breach seconds are the same timer as Squad. + and - in-game change the Squad tether.')
         ttk.Checkbutton(
             settings, text='Pick up weapons and items',
             variable=self.enemy_pickup_var, style='Panel.TCheckbutton',
@@ -645,6 +663,7 @@ class PocketBotTab:
         self.apply_loadouts_var.set(1 if int(self.prefs.get('apply_loadouts', 1)) else 0)
         self.friendly_fire_var.set(int(self.prefs.get('friendly_fire', 0)))
         self.no_falling_var.set(int(self.prefs.get('no_falling_damage', 0)))
+        self.no_handgrenade_var.set(1 if int(self.prefs.get('pb_no_handgrenade', 0) or 0) else 0)
         self.maxclients_var.set(str(self.prefs.get('maxclients', 32)))
         self.free_clients_var.set(str(self.prefs.get('bot_free_clients', 1)))
         self.max_deployed_squad_var.set(str(self.prefs.get('pb_max_deployed_squad', 0)))
@@ -717,6 +736,7 @@ class PocketBotTab:
         prefs['apply_loadouts'] = 1 if self.apply_loadouts_var.get() else 0
         prefs['friendly_fire'] = 1 if self.friendly_fire_var.get() else 0
         prefs['no_falling_damage'] = 1 if self.no_falling_var.get() else 0
+        prefs['pb_no_handgrenade'] = 1 if self.no_handgrenade_var.get() else 0
         try:
             prefs['maxclients'] = max(2, min(64, int(self.maxclients_var.get() or 32)))
         except ValueError:
@@ -852,6 +872,7 @@ class PocketBotTab:
         for panel in self.panels.values():
             panel.begin_loading('Loading skins…')
         root = exe.parent
+        data_dir = self.data_dir
 
         def work():
             error = None
@@ -859,7 +880,13 @@ class PocketBotTab:
             rescue: set[str] = set()
             skins: list[str] = []
             try:
-                doc, rescue, skins = read_mod_files(root, mod)
+                doc, rescue = read_loadouts_and_rescues(root, mod)
+                cached = read_skin_cache(data_dir, root)
+                if cached is None:
+                    skins = list_installed_skins(root, mod)
+                    write_skin_cache(data_dir, root, skins)
+                else:
+                    skins = cached
             except OSError as exc:
                 error = str(exc)
             self.app.after(
@@ -1501,11 +1528,14 @@ class PocketBotTab:
             panel.begin_loading('Loading skins…')
         root = exe.parent
 
+        data_dir = self.data_dir
+
         def work():
             error = None
             skins: list[str] = []
             try:
                 skins = list_installed_skins(root, mod)
+                write_skin_cache(data_dir, root, skins)
             except OSError as exc:
                 error = str(exc)
             self.app.after(0, lambda g=gen, s=skins, e=error: self._finish_skin_load(g, s, e))

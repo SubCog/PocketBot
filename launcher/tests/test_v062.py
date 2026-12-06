@@ -1,7 +1,8 @@
-import tempfile,random,struct,zipfile
+import json,tempfile,random,struct,zipfile
 from pathlib import Path
 from unittest import TestCase
-from bot_roster import Bot,parse_bot_config,safe_random_bot,generate_for_skins,list_installed_skins,render_bot_config,write_bot_config
+from bot_roster import (Bot,parse_bot_config,safe_random_bot,generate_for_skins,list_installed_skins,
+    render_bot_config,write_bot_config,read_skin_cache,write_skin_cache,SKIN_LIST_REVISION)
 from core import make_launch_args
 from unittest.mock import patch
 
@@ -83,6 +84,14 @@ class BotRosterTests(TestCase):
                 fp.seek(4);fp.write(struct.pack('<ii',index,len(offs)*64))
             found=list_installed_skins(root,'ultra')
             self.assertEqual(found,['male/grunt','tmnt/raphael','vader/darth'])
+            data=root/'launcher'
+            write_skin_cache(data, root, found)
+            self.assertEqual(read_skin_cache(data, root), found)
+            self.assertIsNone(read_skin_cache(data, root/'elsewhere'))
+            cached=json.loads((data/'skins.json').read_text(encoding='utf-8'))
+            cached['revision']=SKIN_LIST_REVISION+1
+            (data/'skins.json').write_text(json.dumps(cached), encoding='utf-8')
+            self.assertIsNone(read_skin_cache(data, root))
 
     def test_malformed_bot_names_rejected(self):
         with self.assertRaises(ValueError):

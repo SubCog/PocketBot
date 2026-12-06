@@ -7,6 +7,7 @@
 #include "aj_statusbars.h" // AJ
 #include "aj_weaponbalancing.h" // AJ
 #include "pb_tether.h"
+#include "pb_loadout.h"
 
 void	botPickBestWeapon(edict_t *self);
 
@@ -752,6 +753,13 @@ void Use_Weapon (edict_t *ent, gitem_t *item)
 	index = ITEM_INDEX(item);
 	current_weapon_index = ITEM_INDEX(ent->client->pers.weapon);
 
+	if (item && item->pickup_name && !Q_stricmp (item->pickup_name, "Grenades")
+		&& PocketBotHandGrenadesBlocked ())
+	{
+		if (!ent->bot_client)
+			gi.cprintf (ent, PRINT_HIGH, "Hand grenades are off this match.\n");
+		return;
+	}
 
 	// see if we're already using it
 	if (item == ent->client->pers.weapon)
@@ -1572,6 +1580,17 @@ void Throw_Generic (edict_t *ent, int FRAME_FIRE_LAST, int FRAME_IDLE_LAST, int 
 void Weapon_Grenade (edict_t *ent)
 {
 	static int	pause_frames[]	= {29,34,39,48,0};
+
+	if (PocketBotHandGrenadesBlocked ())
+	{
+		if (ent->client)
+		{
+			gitem_t	*blaster = FindItem ("Blaster");
+			if (blaster)
+				ent->client->newweapon = blaster;
+		}
+		return;
+	}
 
 	Throw_Generic (ent, 15, 48, 5, 11, 12, pause_frames, GRENADE_TIMER, weapon_grenade_fire);
 }
