@@ -98,6 +98,17 @@ class V04Tests(unittest.TestCase):
         self.assertIn('set dmflags "256"', c)
         self.assertIn('set ctf "0"', c)
         self.assertNotIn('set pb_freezetag "0"', c)
+        self.assertIn('set pb_cratedm "0"', c)
+
+    def test_crate_deathmatch_forces_the_model_and_a_crate_minimum(self):
+        d = balanced_starters_preset()
+        d.update(game_type='Crate deathmatch', crate_min='30')
+        c = make_launch_config(d)
+        self.assertIn('set pb_cratedm "1"', c)
+        self.assertIn('set pb_crate_min "30"', c)
+        self.assertIn('set ctf "0"', c)
+        self.assertIn('set pb_freezetag "0"', c)
+        self.assertNotIn('set pb_cratedm "0"', c)
 
     def test_legacy_automatic_and_missing_game_type_write_ffa_cvars(self):
         d = balanced_starters_preset()

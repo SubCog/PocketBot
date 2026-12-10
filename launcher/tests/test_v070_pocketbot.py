@@ -10,7 +10,7 @@ from loadouts_cfg import (
 from bot_roster import Bot
 from core import bsp_has_rescues
 from pocketbot_launch import (
-    CONFIG_NAME, pocketbot_args, pocketbot_config, write_pocketbot_config,
+    CONFIG_NAME, DEFAULT_PREFS, pocketbot_args, pocketbot_config, write_pocketbot_config,
     detect_pocketbot_mods, sanitize_skin_list, OFFICIAL_Q2_SKINS, looks_like_kmquake2,
     build_spawn_roster, dmflags_for_prefs, DF_NO_FRIENDLY_FIRE, DF_ALLOW_EXIT,
     DF_INSTANT_ITEMS, DF_NO_FALLING, skill_from_label, clamp_skill,
@@ -221,7 +221,8 @@ class PocketBotLaunchTests(unittest.TestCase):
         self.assertEqual(suppressed_args[suppressed_args.index('pb_no_handgrenade') + 1], '1')
         self.assertIn('set pb_rescue_lives 0', cfg)
         self.assertIn('set pb_rescue_health 25', cfg)
-        self.assertIn('set pb_rescue_inject_min', cfg)
+        self.assertIn('set pb_rescue_inject_min 3', cfg)
+        self.assertIn('set pb_max_deployed_rescue 10', cfg)
         self.assertIn('set pb_rescue_skins "male/grunt"', cfg)
         self.assertIn('set pb_human_items 1', cfg)
         self.assertIn('set pb_loadout 1', cfg)
@@ -242,6 +243,22 @@ class PocketBotLaunchTests(unittest.TestCase):
         self.assertIn('bind - "pb_leash_down"', cfg)
         self.assertIn('bind KP_PLUS "sizeup"', cfg)
         self.assertIn('bind KP_MINUS "sizedown"', cfg)
+        self.assertNotIn('unbind p', cfg)
+
+    def test_remapped_controls_unbind_the_old_key(self):
+        cfg = pocketbot_config({
+            'bind_all_toggle': 'g',
+            'bind_leash_up': 'EQUALS',
+            'bind_keys_retired': ['p', '+', '='],
+        }, bot_num=1)
+        self.assertIn('bind g "pb_pokeball"', cfg)
+        self.assertIn('unbind p', cfg)
+        self.assertNotIn('bind p "pb_pokeball"', cfg)
+        self.assertIn('bind EQUALS "pb_leash_up"', cfg)
+        self.assertIn('unbind +', cfg)
+        self.assertIn('unbind =', cfg)
+        self.assertNotIn('bind = "pb_leash_up"', cfg)
+        self.assertNotIn('bind + "pb_leash_up"', cfg)
 
     def test_fun_rescue_skins(self):
         cfg = pocketbot_config({
@@ -344,11 +361,33 @@ class PocketBotLaunchTests(unittest.TestCase):
         self.assertIn('set pb_rescue_inject_min 2', cfg)
 
     def test_enemy_defaults_and_clamps(self):
+        self.assertEqual(DEFAULT_PREFS['pb_enemy_num'], 10)
+        self.assertEqual(DEFAULT_PREFS['pb_enemy_skill'], 0)
+        self.assertEqual(DEFAULT_PREFS['pb_enemy_lives'], 3)
+        self.assertEqual(DEFAULT_PREFS['pb_enemy_health'], 50)
+        self.assertEqual(DEFAULT_PREFS['pb_enemy_leash'], 2)
+        self.assertEqual(DEFAULT_PREFS['pb_enemy_pickup'], 0)
+        self.assertEqual(DEFAULT_PREFS['enemy_models'], ['beelzabub'])
+        self.assertEqual(DEFAULT_PREFS['enemy_skins'], ['beelzabub/beelzabub'])
+        self.assertEqual(DEFAULT_PREFS['pb_rescue'], 1)
+        self.assertEqual(DEFAULT_PREFS['pb_bot_rescue'], 0)
+        self.assertEqual(DEFAULT_PREFS['pb_rescue_inject_min'], 3)
+        self.assertEqual(DEFAULT_PREFS['pb_rescue_skill'], 1)
+        self.assertEqual(DEFAULT_PREFS['pb_rescue_lives'], 1)
+        self.assertEqual(DEFAULT_PREFS['pb_rescue_health'], 100)
+        self.assertEqual(DEFAULT_PREFS['pb_max_deployed_rescue'], 10)
+        fresh = pocketbot_config({'pb_rescue_mode': 'soldier'}, 1)
+        self.assertIn('set pb_enemy_num 10', fresh)
+        self.assertIn('set pb_enemy_skill 0', fresh)
+        self.assertIn('set pb_enemy_lives 3', fresh)
+        self.assertIn('set pb_enemy_health 50', fresh)
+        self.assertIn('set pb_enemy_leash 2', fresh)
+        self.assertIn('set pb_enemy_pickup 0', fresh)
         cfg0 = pocketbot_config({'pb_enemy_num': 0, 'pb_rescue_mode': 'soldier'}, 1)
         self.assertIn('set pb_enemy_num 0', cfg0)
-        self.assertIn('set pb_enemy_leash 3', cfg0)
-        self.assertIn('set pb_enemy_lives 1', cfg0)
-        self.assertIn('set pb_enemy_health 100', cfg0)
+        self.assertIn('set pb_enemy_leash 2', cfg0)
+        self.assertIn('set pb_enemy_lives 3', cfg0)
+        self.assertIn('set pb_enemy_health 50', cfg0)
         cfg = pocketbot_config({
             'pb_enemy_num': 99, 'pb_enemy_leash': 0, 'pb_enemy_lives': 200,
             'pb_enemy_health': 50000,

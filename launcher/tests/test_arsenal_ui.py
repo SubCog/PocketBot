@@ -70,6 +70,10 @@ class ArsenalUiTests(unittest.TestCase):
         expected = {
             'Free-for-all deathmatch': 'Everyone fights everyone.',
             'Capture the Flag': 'Two teams. Maps should contain both flag entities.',
+            'Crate deathmatch': (
+                'Everyone is a crate. Stand still and you blend in. Bots hide, and they notice you when you move or shoot. '
+                'cratedm1 is added to the front of the queue. Other deathmatch maps get extra crates.'
+            ),
             'Freeze tag': (
                 'Two teams on a deathmatch map. Downed players stay frozen until a teammate touches them. '
                 'Friendly fire is off.'
@@ -275,7 +279,19 @@ class ArsenalUiTests(unittest.TestCase):
             for i in range(self.app.pocketbot_tabs.index('end'))
         ]
         self.assertIn('GAME RULES', coop_tabs)
+        self.assertIn('POCKET CONTROLS', coop_tabs)
+        self.assertLess(coop_tabs.index('GAME RULES'), coop_tabs.index('POCKET CONTROLS'))
+        self.assertEqual(coop_tabs[-1], 'POCKET CONTROLS')
         self.assertNotIn('LITHIUM', coop_tabs)
+        self.assertIn('Customize Pocket Controls', blob)
+        self.assertIn('Tether length', blob)
+        self.assertIn('Shorten', blob)
+        self.assertIn('Lengthen', blob)
+        self.assertIn('All Pocketbots', blob)
+        self.assertIn('Deploy 1 bot', blob)
+        self.assertIn('Deploy/Recall all', blob)
+        self.assertIn('Rescued Bots', blob)
+        self.assertIn('Squad Companions', blob)
         self.assertEqual(self.app.gear_summaries, {})
         self.assertNotIn('no PocketBot mod', blob)
         self.assertNotIn('no exe', blob)
@@ -288,6 +304,27 @@ class ArsenalUiTests(unittest.TestCase):
         ]
         self.assertEqual(len(intros), 1)
         self.assertEqual(int(intros[0].cget('wraplength')), 400)
+
+    def test_controls_intro_closes_before_the_update_offer(self):
+        from pocketbot_tab import ControlsIntroDialog
+        app = self.app
+        previous = app.lib.state.get('controls_intro_seen')
+        app.lib.state.pop('controls_intro_seen', None)
+        calls = []
+        dialog = ControlsIntroDialog(app, on_close=lambda: calls.append('update'))
+        labels = '\n'.join(_label_texts(dialog.window))
+        self.assertIn('You can enjoy PocketBot with only the P key.', labels)
+        self.assertIn('Tether length is how far your bots will wander.', labels)
+        self.assertIn('Pocket Controls tab.', labels)
+        dialog._close()
+        self.assertEqual(calls, ['update'])
+        self.assertEqual(app.lib.state.get('controls_intro_seen'), 1)
+        dialog._close()
+        self.assertEqual(calls, ['update'])
+        if previous is None:
+            app.lib.state.pop('controls_intro_seen', None)
+        else:
+            app.lib.state['controls_intro_seen'] = previous
 
 
 if __name__ == '__main__':

@@ -169,6 +169,7 @@ DEFAULTS = {
     'timelimit': '15', 'fraglimit': '30', 'ctffraglimit': '150', 'dmflags': '0',
     'freeze_rounds': '5',
     'game_type': 'Free-for-all deathmatch', 'use_runes': 0, 'instagib': 0,
+    'crate_min': '24',
     'no_throw_grenades': 0,
     'queue_random': 0, 'weapon_mode': WEAPON_MODE_DEFAULT, 'onegun_weapon': '4', 'use_replacelist': 0, 'replace_file': 'replace.lst',
     'route_extra_paths': '',
@@ -1136,6 +1137,7 @@ class Launcher(tk.Tk):
         coop_lithium = ttk.Frame(pb_tabs)
         pb_tabs.add(coop_lithium, text='  GAME RULES  ')
         build_lithium_page(self, coop_lithium)
+        pb_tabs.insert('end', self.pocketbot_tab.controls_page)
 
     def _build_challenge_mode(self):
         frame = ttk.Frame(self.mode_host)
@@ -1491,6 +1493,7 @@ class Launcher(tk.Tk):
             'Free-for-all deathmatch',
             'Capture the Flag',
             'Freeze tag',
+            'Crate deathmatch',
         ))
         self._game_type_help = tk.Label(
             rules, text='', bg=PANEL, fg=MUTED, justify='left', wraplength=640)
@@ -1503,6 +1506,8 @@ class Launcher(tk.Tk):
         self._field(self._freeze_rounds_box, 'Freeze tag rounds', 'freeze_rounds')
         self._ctf_limit_box = tk.Frame(rules, bg=PANEL)
         self._field(self._ctf_limit_box, 'CTF score limit (ctffraglimit)', 'ctffraglimit')
+        self._crate_min_box = tk.Frame(rules, bg=PANEL)
+        self._field(self._crate_min_box, 'Minimum extra crates (other maps)', 'crate_min')
         self.vars['game_type'].trace_add('write', self._sync_game_type_rules)
         self._sync_game_type_rules()
         self._field(rules, 'DM flags (integer bit mask)', 'dmflags')
@@ -1517,6 +1522,10 @@ class Launcher(tk.Tk):
                 'Two teams on a deathmatch map. Downed players stay frozen until a teammate touches them. '
                 'Friendly fire is off.'
             ),
+            'Crate deathmatch': (
+                'Everyone is a crate. Stand still and you blend in. Bots hide, and they notice you when you move or shoot. '
+                'cratedm1 is added to the front of the queue. Other deathmatch maps get extra crates.'
+            ),
         }.get(kind, 'Everyone fights everyone.')
         if hasattr(self, '_game_type_help'):
             self._game_type_help.configure(text=help_text)
@@ -1529,6 +1538,20 @@ class Launcher(tk.Tk):
             self._ctf_limit_box.pack(fill='x', before=anchor)
         else:
             self._ctf_limit_box.pack_forget()
+        if kind == 'Crate deathmatch' and hasattr(self, '_crate_min_box'):
+            self._crate_min_box.pack(fill='x', before=anchor)
+        elif hasattr(self, '_crate_min_box'):
+            self._crate_min_box.pack_forget()
+
+    def _on_game_type_chosen(self):
+        """Choosing crate deathmatch starts the queue on the original crate room."""
+        if str(self.vars.get('game_type').get() if self.vars.get('game_type') else '') != 'Crate deathmatch':
+            return
+        queue = self.lib.state.setdefault('queue', [])
+        if 'cratedm1' in queue:
+            return
+        queue.insert(0, 'cratedm1')
+        self._save_queue()
 
     def _settings_layout(self):
         # Server options. Match rules are on Game Rules. Bot options are on Bots.
@@ -1688,7 +1711,15 @@ class Launcher(tk.Tk):
             self.route_sync.request(self.lib.state.get('queue') or [])
         # Auto-open setup if the active mode is incomplete.
         self._ensure_mode_ready(self._mode)
-        self._offer_update()
+        self._show_controls_intro()
+
+    def _show_controls_intro(self) -> None:
+        """First launch explains the P key. The update offer waits until this closes."""
+        if self.lib.state.get('controls_intro_seen'):
+            self._offer_update()
+            return
+        from pocketbot_tab import ControlsIntroDialog
+        ControlsIntroDialog(self, on_close=self._offer_update)
 
     def _check_for_updates(self):
         """Settings → General: always report whether GitHub has a newer release."""
@@ -2318,7 +2349,8 @@ class Launcher(tk.Tk):
             anchor='w', padx=15, pady=(10, 3))
         row = tk.Frame(panel, bg=PANEL)
         row.pack(fill='x', padx=15, pady=(0, 3))
-        buttons = self._choice_buttons(row, key, options)
+        notify = self._on_game_type_chosen if key == 'game_type' else None
+        buttons = self._choice_buttons(row, key, options, on_choose=notify)
         if key == 'game_type':
             self.game_type_row = row
             self.game_type_buttons = buttons

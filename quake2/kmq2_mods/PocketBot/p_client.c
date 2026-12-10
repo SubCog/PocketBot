@@ -2459,6 +2459,7 @@ void ClientUserinfoChanged (edict_t *ent, char *userinfo)
 	}
 
 	FreezeTagApplySkin (ent);
+	CrateDMApplySkin (ent);
 
 	// fov
 	if (deathmatch->value && ((int)dmflags->value & DF_FIXED_FOV))

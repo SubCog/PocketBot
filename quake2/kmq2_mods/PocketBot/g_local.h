@@ -2104,6 +2104,7 @@ int  DBall_CheckDMRules (void);
 float realrange (edict_t *self, edict_t *other);
 
 #include "pb_freeze.h"
+#include "pb_crate.h"
 
 void G_ProjectSource2 (vec3_t point, vec3_t distance, vec3_t forward, vec3_t right, vec3_t up, vec3_t result);
 float vectoyaw2 (vec3_t vec);

@@ -164,6 +164,7 @@ void bot_roam (edict_t *self, int no_paths)
 				//ScarFace- bots with IR goggles can see players even when they're in the dark
 				&& (search->bot_client || (search->light_level > 5) || (self->client->ir_framenum > level.framenum))
 				&& search->solid && !SameTeam(self, search)
+				&& CrateDMTargetNoticeable (self, search)
 
 					// we can see this person, is it worth attacking them?
 // AJ ignore players who are in safety mode
@@ -1001,6 +1002,9 @@ dist = 0;
 //		if (self->target_ent)
 			self->goalentity = oldgoalentity;
 	}
+
+	if (CrateDMBotPlanted (self))
+		return;
 
 	if (!self->enemy && !self->movetarget && !self->target_ent)
 	{

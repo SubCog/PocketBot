@@ -5,7 +5,7 @@ a = Analysis(
     ['launcher.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('default_controls.png', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

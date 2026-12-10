@@ -40,17 +40,17 @@ DEFAULT_PREFS = {
     'skill': 1,  # campaign / Strogg difficulty (vanilla Quake II skill)
     'pb_squad_skill': 1,  # Eraser companions
     'pb_rescue_skill': 1,  # freed prisoners
-    'pb_enemy_skill': 1,  # hostile Eraser bots combat skill
-    'pb_enemy_num': 0,  # hostile bots per level (0 = none)
-    'pb_enemy_leash': 3,  # tether level 1–10 (same scale as squad; ×200 units)
-    'pb_enemy_lives': 1,  # combat lives (0 = unlimited; 1 = permadeath)
-    'pb_enemy_health': 100,  # absolute HP; 0 = invulnerable
-    'pb_enemy_pickup': 1,  # 1 = enemies may pick up weapons and items
+    'pb_enemy_skill': 0,  # hostile bots start on Easy
+    'pb_enemy_num': 10,  # beelzabubs per level
+    'pb_enemy_leash': 2,  # tether level 1–10 (same scale as squad; ×200 units)
+    'pb_enemy_lives': 3,  # each enemy spawns this many times (0 = unlimited)
+    'pb_enemy_health': 50,  # absolute HP; 0 = invulnerable
+    'pb_enemy_pickup': 0,  # 1 = enemies may pick up weapons and items
     'bot_num': 3,
     'maxclients': 32,  # hard client-slot ceiling (humans + all bots)
     'bot_free_clients': 1,  # seats reserved for human players
     'pb_max_deployed_squad': 0,  # 0 = unlimited companions out of pocket
-    'pb_max_deployed_rescue': 4,  # max rescues out at once; extras auto-stow
+    'pb_max_deployed_rescue': 10,  # max rescues out at once; extras auto-stow
     'friendly_fire': 0,  # 0 = off (DF_NO_FRIENDLY_FIRE); PocketBot allies use OnSameTeam
     'no_falling_damage': 0,
     'pb_no_handgrenade': 0,  # 1 = cannot throw grenades; launcher ammo stays
@@ -60,7 +60,7 @@ DEFAULT_PREFS = {
     'pb_bot_rescue': 0,  # 1 = companions / freed rescues can free prisoners
     'pb_rescue_lives': 1,
     'pb_rescue_health': 100,  # absolute HP; 0 = invulnerable
-    'pb_rescue_inject_min': 1,  # 0 = off; ensure at least N prisoners per map
+    'pb_rescue_inject_min': 3,  # 0 = off; ensure at least N prisoners per map
     'pb_rescue_mode': 'soldier',  # derived: soldier (Quake2 defaults) | fun (custom pool)
     'pb_rescue_skins': 'male/grunt',
     'pb_rescue_names': '',  # empty = DLL built-in callsign pool
@@ -73,15 +73,174 @@ DEFAULT_PREFS = {
     'rescue_models': [],
     'rescue_skins': [],  # custom appearance pool when not Quake2 defaults
     'enemy_scope': 'Select by model',
-    'enemy_models': [],
-    'enemy_skins': [],
+    'enemy_models': ['beelzabub'],
+    'enemy_skins': ['beelzabub/beelzabub'],
     'companion_list_expanded': 0,
     'rescue_list_expanded': 0,
     'enemy_list_expanded': 0,
     'include_ctf_by_default': 0,  # auto-check ctf_* skins when a model is selected
     'apply_companions': 1,
     'apply_loadouts': 1,
+    # Campaign key names written into eu_pocketbot.cfg. Empty leaves that action unbound.
+    'bind_leash_down': '-',
+    'bind_leash_up': '+',
+    'bind_all_one': 'o',
+    'bind_all_toggle': 'p',
+    'bind_rescue_one': 'k',
+    'bind_rescue_toggle': 'l',
+    'bind_squad_one': 'n',
+    'bind_squad_toggle': 'm',
+    'bind_keys_retired': [],
 }
+
+
+# pref key, default key, console command, section title, field label
+BIND_ACTIONS = (
+    ('bind_leash_down', '-', 'pb_leash_down', 'Tether length', 'Shorten'),
+    ('bind_leash_up', '+', 'pb_leash_up', 'Tether length', 'Lengthen'),
+    ('bind_all_one', 'o', 'pb_deploy', 'All Pocketbots', 'Deploy 1 bot'),
+    ('bind_all_toggle', 'p', 'pb_pokeball', 'All Pocketbots', 'Deploy/Recall all'),
+    ('bind_rescue_one', 'k', 'pb_deploy_rescue', 'Rescued Bots', 'Deploy 1 bot'),
+    ('bind_rescue_toggle', 'l', 'pb_rescues', 'Rescued Bots', 'Deploy/Recall all'),
+    ('bind_squad_one', 'n', 'pb_deploy_companion', 'Squad Companions', 'Deploy 1 bot'),
+    ('bind_squad_toggle', 'm', 'pb_companions', 'Squad Companions', 'Deploy/Recall all'),
+)
+
+_BIND_KEY = re.compile(r"^[A-Za-z0-9_+\-=\[\]\\,./'`]{1,32}\Z")
+
+_TK_KEY_NAMES = {
+    'minus': '-',
+    'plus': '+',
+    'equal': '=',
+    'space': 'SPACE',
+    'Return': 'ENTER',
+    'BackSpace': 'BACKSPACE',
+    'Tab': 'TAB',
+    'Up': 'UPARROW',
+    'Down': 'DOWNARROW',
+    'Left': 'LEFTARROW',
+    'Right': 'RIGHTARROW',
+    'Insert': 'INS',
+    'Delete': 'DEL',
+    'Prior': 'PGUP',
+    'Next': 'PGDN',
+    'Home': 'HOME',
+    'End': 'END',
+    'Caps_Lock': 'CAPSLOCK',
+    'Num_Lock': 'NUMLOCK',
+    'Scroll_Lock': 'SCROLLOCK',
+    'Pause': 'PAUSE',
+    'semicolon': 'SEMICOLON',
+    'comma': ',',
+    'period': '.',
+    'slash': '/',
+    'backslash': '\\',
+    'bracketleft': '[',
+    'bracketright': ']',
+    'quoteright': "'",
+    'quoteleft': '`',
+    'KP_Add': 'KP_PLUS',
+    'KP_Subtract': 'KP_MINUS',
+    'KP_Multiply': 'KP_MULT',
+    'KP_Divide': 'KP_SLASH',
+    'KP_Enter': 'KP_ENTER',
+    'KP_Decimal': 'KP_DEL',
+    'KP_Insert': 'KP_INS',
+    'KP_Delete': 'KP_DEL',
+    'KP_Home': 'KP_HOME',
+    'KP_End': 'KP_END',
+    'KP_Prior': 'KP_PGUP',
+    'KP_Next': 'KP_PGDN',
+    'KP_Up': 'KP_UPARROW',
+    'KP_Down': 'KP_DOWNARROW',
+    'KP_Left': 'KP_LEFTARROW',
+    'KP_Right': 'KP_RIGHTARROW',
+    'KP_Begin': 'KP_5',
+    'KP_0': 'KP_INS',
+    'KP_1': 'KP_END',
+    'KP_2': 'KP_DOWNARROW',
+    'KP_3': 'KP_PGDN',
+    'KP_4': 'KP_LEFTARROW',
+    'KP_5': 'KP_5',
+    'KP_6': 'KP_RIGHTARROW',
+    'KP_7': 'KP_HOME',
+    'KP_8': 'KP_UPARROW',
+    'KP_9': 'KP_PGUP',
+}
+
+
+def normalize_bind_key(value, default: str = '') -> str:
+    """A Quake II bind token. Blank stays blank. Anything else falls back."""
+    text = str(value or '').strip()
+    if not text:
+        return ''
+    if len(text) == 1 and text.isalpha():
+        text = text.lower()
+    if _BIND_KEY.fullmatch(text):
+        return text
+    return default
+
+
+def quake_key_from_event(event) -> str:
+    """Map a tk key or mouse event to a Quake II bind name. Empty means ignore."""
+    keysym = getattr(event, 'keysym', '') or ''
+    if keysym in ('Shift_L', 'Shift_R', 'Control_L', 'Control_R', 'Alt_L', 'Alt_R', 'Escape'):
+        return ''
+    if keysym in _TK_KEY_NAMES:
+        return _TK_KEY_NAMES[keysym]
+    if len(keysym) >= 2 and keysym[0] == 'F' and keysym[1:].isdigit():
+        number = int(keysym[1:])
+        if 1 <= number <= 12:
+            return f'F{number}'
+    if len(keysym) == 1:
+        return normalize_bind_key(keysym.lower(), '')
+    num = getattr(event, 'num', None)
+    if num == 2:
+        return 'MOUSE2'
+    if num == 3:
+        return 'MOUSE3'
+    if num == 4:
+        return 'MWHEELUP'
+    if num == 5:
+        return 'MWHEELDOWN'
+    delta = getattr(event, 'delta', 0) or 0
+    if delta > 0:
+        return 'MWHEELUP'
+    if delta < 0:
+        return 'MWHEELDOWN'
+    return ''
+
+
+def control_bind_lines(prefs: dict | None) -> list[str]:
+    """Binds for the campaign controls. Keys no longer used are unbound first."""
+    prefs = prefs or {}
+    assigned: list[tuple[str, str]] = []
+    used: set[str] = set()
+    for pref_key, default, command, _section, _label in BIND_ACTIONS:
+        key = normalize_bind_key(prefs.get(pref_key, default), default)
+        if not key or key in used:
+            continue
+        used.add(key)
+        assigned.append((key, command))
+    lengthen = next((key for key, command in assigned if command == 'pb_leash_up'), '')
+    if lengthen == '+':
+        used.add('=')
+    owned = {default for _pref, default, _command, _section, _label in BIND_ACTIONS}
+    owned.add('=')
+    retired = prefs.get('bind_keys_retired') or []
+    if isinstance(retired, (list, tuple)):
+        for item in retired:
+            token = normalize_bind_key(item, '')
+            if token:
+                owned.add(token)
+    lines = [f'unbind {key}' for key in sorted(owned - used)]
+    lines.extend(f'bind {key} "{command}"' for key, command in assigned)
+    if lengthen == '+':
+        lines.append('bind = "pb_leash_up"')
+    lines.append('bind F11 "status"')
+    hint = ' '.join(f'{key} {command}' for key, command in assigned)
+    lines.append(f'echo "PocketBot controls: {hint}"')
+    return lines
 
 
 def skill_from_label(label: str) -> int:
@@ -243,17 +402,17 @@ def pocketbot_config(prefs: dict, bot_num: int, lithium: dict | None = None) -> 
     bot_rescue = 1 if int(prefs.get('pb_bot_rescue', 0) or 0) else 0
     lives = max(0, int(prefs.get('pb_rescue_lives', 1)))
     health = max(0, min(9999, int(prefs.get('pb_rescue_health', 100))))
-    inject_min = max(0, min(16, int(prefs.get('pb_rescue_inject_min', 1))))
+    inject_min = max(0, min(16, int(prefs.get('pb_rescue_inject_min', 3))))
     carry = max(0, int(prefs.get('pb_carry_default', 16)))
     skill = clamp_skill(prefs.get('skill', 1))
     squad_skill = clamp_skill(prefs.get('pb_squad_skill', skill))
     rescue_skill = clamp_skill(prefs.get('pb_rescue_skill', skill))
-    enemy_skill = clamp_skill(prefs.get('pb_enemy_skill', skill))
-    enemy_num = clamp_int(prefs.get('pb_enemy_num', 0), 0, 16, 0)
-    enemy_leash = clamp_int(prefs.get('pb_enemy_leash', 3), 1, 10, 3)
-    enemy_lives = clamp_int(prefs.get('pb_enemy_lives', 1), 0, 99, 1)
-    enemy_health = max(0, min(9999, int(prefs.get('pb_enemy_health', 100))))
-    enemy_pickup = 1 if int(prefs.get('pb_enemy_pickup', 1)) else 0
+    enemy_skill = clamp_skill(prefs.get('pb_enemy_skill', 0), 0)
+    enemy_num = clamp_int(prefs.get('pb_enemy_num', 10), 0, 16, 10)
+    enemy_leash = clamp_int(prefs.get('pb_enemy_leash', 2), 1, 10, 2)
+    enemy_lives = clamp_int(prefs.get('pb_enemy_lives', 3), 0, 99, 3)
+    enemy_health = max(0, min(9999, int(prefs.get('pb_enemy_health', 50))))
+    enemy_pickup = 1 if int(prefs.get('pb_enemy_pickup', 0) or 0) else 0
     dmflags = dmflags_for_prefs(prefs)
     rescue_scope = str(prefs.get('rescue_scope', 'Quake2 defaults')).strip()
     mode = str(prefs.get('pb_rescue_mode', 'soldier')).casefold()
@@ -271,7 +430,7 @@ def pocketbot_config(prefs: dict, bot_num: int, lithium: dict | None = None) -> 
     bot_num = max(0, min(32, int(bot_num)))
     free_clients = clamp_int(prefs.get('bot_free_clients', 1), 1, 16, 1)
     max_squad = clamp_int(prefs.get('pb_max_deployed_squad', 0), 0, 32, 0)
-    max_rescue = clamp_int(prefs.get('pb_max_deployed_rescue', 4), 0, 32, 4)
+    max_rescue = clamp_int(prefs.get('pb_max_deployed_rescue', 10), 0, 32, 10)
     rescue_names = str(prefs.get('pb_rescue_names', '')).replace('"', '').replace('\n', ' ').strip()
     human_items = 1 if int(prefs.get('pb_human_items', 1)) else 0
     use_loadouts = 1 if int(prefs.get('apply_loadouts', 1)) else 0
@@ -313,19 +472,7 @@ def pocketbot_config(prefs: dict, bot_num: int, lithium: dict | None = None) -> 
     else:
         from lithium import lithium_config_lines
         body.extend(lithium_config_lines(lithium))
-    body.extend([
-        'bind p "pb_pokeball"',
-        'bind o "pb_deploy"',
-        'bind k "pb_deploy_rescue"',
-        'bind l "pb_rescues"',
-        'bind n "pb_deploy_companion"',
-        'bind m "pb_companions"',
-        'bind + "pb_leash_up"',
-        'bind = "pb_leash_up"',
-        'bind - "pb_leash_down"',
-        'bind F11 "status"',
-        'echo "PocketBot: P all | O one | K one rescue | L rescues | N one companion | M companions | + / - tether | keypad + / - HUD"',
-    ])
+    body.extend(control_bind_lines(prefs))
     from core import client_config_lines
     body.extend(client_config_lines(prefs))
     body.append('')

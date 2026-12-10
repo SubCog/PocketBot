@@ -1673,6 +1673,7 @@ no_spawnbots:
 	// build the playerstate_t structures for all players
 	ClientEndServerFrames ();
 	FreezeTagFrame ();
+	CrateDMFrame ();
 
 	if (dedicated->value)
 		OptimizeRouteCache();

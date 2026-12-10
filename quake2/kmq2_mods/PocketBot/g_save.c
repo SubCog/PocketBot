@@ -302,6 +302,7 @@ void InitGame (void)
 	pocketbots = gi.cvar ("pocketbots", "0", CVAR_LATCH|CVAR_SERVERINFO);
 	pb_freezetag = gi.cvar ("pb_freezetag", "0", 0);
 	pb_freeze_rounds = gi.cvar ("pb_freeze_rounds", "5", 0);
+	CrateDMInit ();
 	/* PocketBot: humans + bots are allies — default friendly fire off. */
 	if (pocketbots->value)
 	{

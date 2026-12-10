@@ -1306,6 +1306,7 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	}
 
 	gi.dprintf ("%i entities inhibited\n", inhibit);
+	CrateDMPopulate ();
 
 #ifdef DEBUG
 	i = 1;

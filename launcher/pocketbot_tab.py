@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -34,7 +35,7 @@ from pocketbot_launch import (
     OFFICIAL_Q2_SKINS, DEFAULT_PREFS, DIFFICULTY_LABELS, detect_pocketbot_mods,
     load_prefs, save_prefs, companions_path, pocketbot_args, write_pocketbot_config,
     sanitize_skin_list, looks_like_kmquake2, build_spawn_roster, skill_from_label,
-    clamp_skill, dmflags_for_prefs,
+    clamp_skill, dmflags_for_prefs, BIND_ACTIONS, normalize_bind_key, quake_key_from_event,
 )
 from pocketbot_progress import (
     format_best_stats, is_successful_map_clear, load_progress, map_record,
@@ -100,6 +101,83 @@ def _clamp_role_pool(models, skins) -> tuple[set[str], set[str], bool]:
     if len(models) <= MAX_SAVED_ROLE_MODELS and len(skins) <= MAX_SAVED_ROLE_SKINS:
         return models, skins, False
     return {'male'}, {'male/grunt'}, True
+
+
+def controls_image_path() -> Path:
+    if getattr(sys, 'frozen', False):
+        return Path(getattr(sys, '_MEIPASS', Path(sys.executable).parent)) / 'default_controls.png'
+    return Path(__file__).resolve().parent / 'default_controls.png'
+
+
+def load_controls_photo():
+    path = controls_image_path()
+    if not path.is_file():
+        return None
+    try:
+        photo = tk.PhotoImage(file=str(path))
+    except tk.TclError:
+        return None
+    if photo.width() > 760:
+        photo = photo.subsample(2, 2)
+    return photo
+
+
+class ControlsIntroDialog:
+    """One-time explanation of the P key. Closing it lets the update offer run."""
+
+    def __init__(self, app, on_close=None):
+        self.app = app
+        self.on_close = on_close
+        self._closed = False
+        win = tk.Toplevel(app)
+        self.window = win
+        win.title('Pocket Controls')
+        win.configure(bg=BG)
+        win.transient(app)
+        win.grab_set()
+        win.resizable(False, False)
+        win.protocol('WM_DELETE_WINDOW', self._close)
+        self._photo = load_controls_photo()
+        if self._photo is not None:
+            tk.Label(win, image=self._photo, bg=BG).pack(anchor='n', padx=18, pady=(16, 8))
+        else:
+            tk.Label(win, text='Default Controls', bg=BG, fg=INK,
+                     font=('Segoe UI Semibold', 16)).pack(anchor='n', pady=(16, 8))
+        tk.Label(
+            win,
+            text='You can enjoy PocketBot with only the P key. Press P to recall and deploy all of your bots.',
+            bg=BG, fg=INK, justify='left', wraplength=680,
+            font=('Segoe UI', 12),
+        ).pack(anchor='w', padx=18, pady=(0, 8))
+        tk.Label(
+            win,
+            text=(
+                'Tether length is how far your bots will wander. Change it with the + and - keys.\n'
+                'You can change these controls in the Pocket Controls tab.'
+            ),
+            bg=BG, fg=MUTED, justify='left', wraplength=680,
+            font=('Segoe UI', 9),
+        ).pack(anchor='w', padx=18, pady=(0, 12))
+        ttk.Button(win, text='Got it', style='Accent.TButton', command=self._close).pack(
+            anchor='e', padx=18, pady=(0, 16))
+        win.update_idletasks()
+        win.geometry(f'+{app.winfo_rootx() + 60}+{app.winfo_rooty() + 40}')
+
+    def _close(self):
+        if self._closed:
+            return
+        self._closed = True
+        self.app.lib.state['controls_intro_seen'] = 1
+        try:
+            self.app.lib.save()
+        except OSError:
+            pass
+        try:
+            self.window.destroy()
+        except tk.TclError:
+            pass
+        if self.on_close:
+            self.on_close()
 
 
 class PocketBotTab:
@@ -219,16 +297,19 @@ class PocketBotTab:
         self.squad_page = ttk.Frame(notebook)
         self.rescue_page = ttk.Frame(notebook)
         self.enemy_page = ttk.Frame(notebook)
+        self.controls_page = ttk.Frame(notebook)
         notebook.add(self.campaign_page, text='  CAMPAIGN  ')
         notebook.add(self.squad_page, text='  SQUAD COMPANIONS (0)  ')
         notebook.add(self.rescue_page, text='  RESCUE BOTS (0)  ')
         notebook.add(self.enemy_page, text='  ENEMY BOTS (0)  ')
+        notebook.add(self.controls_page, text='  POCKET CONTROLS  ')
         self.notebook = notebook
 
         self._build_campaign_page(self.campaign_page)
         self._build_squad_page(self.squad_page)
         self._build_rescue_page(self.rescue_page)
         self._build_enemy_page(self.enemy_page)
+        self._build_controls_page(self.controls_page)
 
     def _init_vars(self):
         skill_val = clamp_skill(self.prefs.get('skill', 1))
@@ -238,7 +319,7 @@ class PocketBotTab:
         self.rescue_skill_var = tk.StringVar(
             value=DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_rescue_skill', skill_val))])
         self.enemy_skill_var = tk.StringVar(
-            value=DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_enemy_skill', skill_val))])
+            value=DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_enemy_skill', 0), 0)])
         self.apply_loadouts_var = tk.IntVar(value=1 if int(self.prefs.get('apply_loadouts', 1)) else 0)
         self.friendly_fire_var = tk.IntVar(value=int(self.prefs.get('friendly_fire', 0)))
         self.no_falling_var = tk.IntVar(value=int(self.prefs.get('no_falling_damage', 0)))
@@ -248,20 +329,20 @@ class PocketBotTab:
         self.max_deployed_squad_var = tk.StringVar(
             value=str(self.prefs.get('pb_max_deployed_squad', 0)))
         self.max_deployed_rescue_var = tk.StringVar(
-            value=str(self.prefs.get('pb_max_deployed_rescue', 4)))
+            value=str(self.prefs.get('pb_max_deployed_rescue', 10)))
         self.leash_var = tk.StringVar(value=str(self.prefs.get('pb_leash_level', 3)))
         self.breach_var = tk.StringVar(value=str(self.prefs.get('pb_tether_breach_time', 7)))
         self.rescue_enabled_var = tk.IntVar(value=1 if int(self.prefs.get('pb_rescue', 1) or 0) else 0)
         self.bot_rescue_var = tk.IntVar(value=1 if int(self.prefs.get('pb_bot_rescue', 0) or 0) else 0)
         self.lives_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_lives', 1)))
         self.rhealth_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_health', 100)))
-        self.inject_min_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_inject_min', 1)))
+        self.inject_min_var = tk.StringVar(value=str(self.prefs.get('pb_rescue_inject_min', 3)))
         self.bot_num_var = tk.StringVar(value=str(self.prefs.get('bot_num', 3)))
-        self.enemy_num_var = tk.StringVar(value=str(self.prefs.get('pb_enemy_num', 0)))
-        self.enemy_leash_var = tk.StringVar(value=str(self.prefs.get('pb_enemy_leash', 3)))
-        self.enemy_lives_var = tk.StringVar(value=str(self.prefs.get('pb_enemy_lives', 1)))
-        self.enemy_health_var = tk.StringVar(value=str(self.prefs.get('pb_enemy_health', 100)))
-        self.enemy_pickup_var = tk.IntVar(value=1 if int(self.prefs.get('pb_enemy_pickup', 1)) else 0)
+        self.enemy_num_var = tk.StringVar(value=str(self.prefs.get('pb_enemy_num', 10)))
+        self.enemy_leash_var = tk.StringVar(value=str(self.prefs.get('pb_enemy_leash', 2)))
+        self.enemy_lives_var = tk.StringVar(value=str(self.prefs.get('pb_enemy_lives', 3)))
+        self.enemy_health_var = tk.StringVar(value=str(self.prefs.get('pb_enemy_health', 50)))
+        self.enemy_pickup_var = tk.IntVar(value=1 if int(self.prefs.get('pb_enemy_pickup', 0) or 0) else 0)
         self.scope_var = tk.StringVar(
             value=normalize_scope_label(self.data_dir, self.prefs.get('companion_scope'), 'squad'))
         self.rescue_scope_var = tk.StringVar(
@@ -270,6 +351,13 @@ class PocketBotTab:
             value=normalize_scope_label(self.data_dir, self.prefs.get('enemy_scope'), 'enemy'))
         self.include_ctf_var = tk.IntVar(value=int(
             self.prefs.get('include_ctf_by_default', self.prefs.get('include_ctf_skins', 0))))
+        self._bind_vars = {
+            pref_key: tk.StringVar(value=normalize_bind_key(
+                self.prefs.get(pref_key, default), default))
+            for pref_key, default, _command, _section, _label in BIND_ACTIONS
+        }
+        retired = self.prefs.get('bind_keys_retired') or []
+        self._bind_retired = set(retired) if isinstance(retired, (list, tuple)) else set()
         self._selected_models: set[str] = set(self.prefs.get('companion_models') or [])
         self._selected_skins: set[str] = set(self.prefs.get('companion_skins') or [])
         self._rescue_models: set[str] = set(self.prefs.get('rescue_models') or [])
@@ -329,6 +417,83 @@ class PocketBotTab:
         if hint:
             tk.Label(parent, text=hint, bg=PANEL, fg=MUTED, wraplength=420, justify='left').pack(
                 anchor='w', padx=12, pady=(0, 8))
+
+    def _load_controls_photo(self):
+        return load_controls_photo()
+
+    def _on_bind_key(self, event, pref_key: str):
+        if getattr(event, 'keysym', '') == 'Escape':
+            event.widget.master.focus_set()
+            return 'break'
+        name = quake_key_from_event(event)
+        if not name:
+            return 'break'
+        var = self._bind_vars[pref_key]
+        previous = normalize_bind_key(var.get(), '')
+        if previous and previous != name:
+            self._bind_retired.add(previous)
+            if pref_key == 'bind_leash_up' and previous == '+':
+                self._bind_retired.add('=')
+        for other_key, other in self._bind_vars.items():
+            if other_key != pref_key and normalize_bind_key(other.get(), '') == name:
+                other.set('')
+        var.set(name)
+        self.save_prefs()
+        return 'break'
+
+    def _reset_binds(self):
+        for pref_key, default, _command, _section, _label in BIND_ACTIONS:
+            previous = normalize_bind_key(self._bind_vars[pref_key].get(), '')
+            if previous and previous != default:
+                self._bind_retired.add(previous)
+            if pref_key == 'bind_leash_up' and previous == '+' and default != '+':
+                self._bind_retired.add('=')
+            self._bind_vars[pref_key].set(default)
+        self.save_prefs()
+
+    def _build_controls_page(self, page: ttk.Frame):
+        outer = ttk.Frame(page)
+        outer.pack(fill='both', expand=True, padx=14, pady=12)
+        body = ttk.Frame(outer)
+        body.pack(fill='both', expand=True)
+        body.columnconfigure(0, weight=3)
+        body.columnconfigure(1, weight=2, minsize=300)
+        body.rowconfigure(0, weight=1)
+
+        picture = ttk.Frame(body, style='Panel.TFrame')
+        picture.grid(row=0, column=0, sticky='nsew', padx=(0, 10))
+        self._controls_photo = self._load_controls_photo()
+        if self._controls_photo is not None:
+            tk.Label(picture, image=self._controls_photo, bg=PANEL).pack(anchor='n', pady=(12, 12))
+        else:
+            tk.Label(picture, text='Default Controls', bg=PANEL, fg=INK,
+                     font=('Segoe UI Semibold', 16)).pack(anchor='n', pady=(14, 8))
+            tk.Label(picture, text='The default-controls picture is not in the launcher folder.',
+                     bg=PANEL, fg=MUTED, wraplength=420, justify='left').pack(anchor='n', padx=16)
+
+        remap = ttk.Frame(body, style='Panel.TFrame')
+        remap.grid(row=0, column=1, sticky='nsew')
+        tk.Label(remap, text='Customize Pocket Controls', bg=PANEL, fg=INK,
+                 font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(12, 4))
+        tk.Label(remap, text='Click a field, then press the key you want. Escape cancels.',
+                 bg=PANEL, fg=MUTED, wraplength=320, justify='left').pack(anchor='w', padx=12, pady=(0, 8))
+        seen_section = ''
+        for pref_key, _default, _command, section, label in BIND_ACTIONS:
+            if section != seen_section:
+                seen_section = section
+                tk.Label(remap, text=section, bg=PANEL, fg=INK,
+                         font=('Segoe UI Semibold', 12)).pack(anchor='w', padx=12, pady=(10, 4))
+            row = ttk.Frame(remap, style='Panel.TFrame')
+            row.pack(fill='x', padx=12, pady=2)
+            ttk.Label(row, text=label, style='PanelMuted.TLabel').pack(side='left')
+            entry = ttk.Entry(row, textvariable=self._bind_vars[pref_key], width=14, justify='center')
+            entry.pack(side='right')
+            entry.bind('<KeyPress>', lambda event, key=pref_key: self._on_bind_key(event, key))
+            entry.bind('<Button-2>', lambda event, key=pref_key: self._on_bind_key(event, key))
+            entry.bind('<Button-3>', lambda event, key=pref_key: self._on_bind_key(event, key))
+            entry.bind('<MouseWheel>', lambda event, key=pref_key: self._on_bind_key(event, key))
+        ttk.Button(remap, text='Reset to defaults', command=self._reset_binds).pack(
+            anchor='w', padx=12, pady=(16, 12))
 
     def _build_campaign_page(self, page: ttk.Frame):
         outer = ttk.Frame(page)
@@ -654,12 +819,12 @@ class PocketBotTab:
         self.skill_var.set(DIFFICULTY_LABELS[skill_val])
         self.squad_skill_var.set(DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_squad_skill', skill_val))])
         self.rescue_skill_var.set(DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_rescue_skill', skill_val))])
-        self.enemy_skill_var.set(DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_enemy_skill', skill_val))])
-        self.enemy_num_var.set(str(self.prefs.get('pb_enemy_num', 0)))
-        self.enemy_leash_var.set(str(self.prefs.get('pb_enemy_leash', 3)))
-        self.enemy_lives_var.set(str(self.prefs.get('pb_enemy_lives', 1)))
-        self.enemy_health_var.set(str(self.prefs.get('pb_enemy_health', 100)))
-        self.enemy_pickup_var.set(1 if int(self.prefs.get('pb_enemy_pickup', 1)) else 0)
+        self.enemy_skill_var.set(DIFFICULTY_LABELS[clamp_skill(self.prefs.get('pb_enemy_skill', 0), 0)])
+        self.enemy_num_var.set(str(self.prefs.get('pb_enemy_num', 10)))
+        self.enemy_leash_var.set(str(self.prefs.get('pb_enemy_leash', 2)))
+        self.enemy_lives_var.set(str(self.prefs.get('pb_enemy_lives', 3)))
+        self.enemy_health_var.set(str(self.prefs.get('pb_enemy_health', 50)))
+        self.enemy_pickup_var.set(1 if int(self.prefs.get('pb_enemy_pickup', 0) or 0) else 0)
         self.apply_loadouts_var.set(1 if int(self.prefs.get('apply_loadouts', 1)) else 0)
         self.friendly_fire_var.set(int(self.prefs.get('friendly_fire', 0)))
         self.no_falling_var.set(int(self.prefs.get('no_falling_damage', 0)))
@@ -667,7 +832,7 @@ class PocketBotTab:
         self.maxclients_var.set(str(self.prefs.get('maxclients', 32)))
         self.free_clients_var.set(str(self.prefs.get('bot_free_clients', 1)))
         self.max_deployed_squad_var.set(str(self.prefs.get('pb_max_deployed_squad', 0)))
-        self.max_deployed_rescue_var.set(str(self.prefs.get('pb_max_deployed_rescue', 4)))
+        self.max_deployed_rescue_var.set(str(self.prefs.get('pb_max_deployed_rescue', 10)))
         self.bot_num_var.set(str(self.prefs.get('bot_num', 3)))
         self.leash_var.set(str(self.prefs.get('pb_leash_level', 3)))
         self.breach_var.set(str(self.prefs.get('pb_tether_breach_time', 7)))
@@ -675,9 +840,12 @@ class PocketBotTab:
         self.bot_rescue_var.set(1 if int(self.prefs.get('pb_bot_rescue', 0) or 0) else 0)
         self.lives_var.set(str(self.prefs.get('pb_rescue_lives', 1)))
         self.rhealth_var.set(str(self.prefs.get('pb_rescue_health', 100)))
-        self.inject_min_var.set(str(self.prefs.get('pb_rescue_inject_min', 1)))
+        self.inject_min_var.set(str(self.prefs.get('pb_rescue_inject_min', 3)))
         self.include_ctf_var.set(int(
             self.prefs.get('include_ctf_by_default', self.prefs.get('include_ctf_skins', 0))))
+        for pref_key, default, _command, _section, _label in BIND_ACTIONS:
+            self._bind_vars[pref_key].set(normalize_bind_key(
+                self.prefs.get(pref_key, default), default))
         for role, key in (
             ('squad', 'companion_scope'),
             ('rescue', 'rescue_scope'),
@@ -750,9 +918,9 @@ class PocketBotTab:
         except ValueError:
             prefs['pb_max_deployed_squad'] = 0
         try:
-            prefs['pb_max_deployed_rescue'] = max(0, min(32, int(self.max_deployed_rescue_var.get() or 4)))
+            prefs['pb_max_deployed_rescue'] = max(0, min(32, int(self.max_deployed_rescue_var.get() or 10)))
         except ValueError:
-            prefs['pb_max_deployed_rescue'] = 4
+            prefs['pb_max_deployed_rescue'] = 10
         prefs['bot_num'] = self.requested_bot_num()
         prefs['pb_leash_level'] = int(self.leash_var.get() or 3)
         prefs['pb_tether_breach_time'] = int(self.breach_var.get() or 7)
@@ -760,7 +928,7 @@ class PocketBotTab:
         prefs['pb_bot_rescue'] = 1 if self.bot_rescue_var.get() else 0
         prefs['pb_rescue_lives'] = int(self.lives_var.get() or 1)
         prefs['pb_rescue_health'] = max(0, min(9999, int(self.rhealth_var.get() or 100)))
-        prefs['pb_rescue_inject_min'] = spawn_count(self.inject_min_var.get(), fallback=1, upper=16)
+        prefs['pb_rescue_inject_min'] = spawn_count(self.inject_min_var.get(), fallback=3, upper=16)
         rescue_scope = self.rescue_scope_var.get()
         if rescue_scope == SCOPE_Q2_DEFAULTS:
             prefs['pb_rescue_mode'] = 'soldier'
@@ -808,6 +976,16 @@ class PocketBotTab:
         prefs['rescue_list_expanded'] = 1 if self.panels['rescue'].bot_list.expanded else 0
         prefs['enemy_list_expanded'] = 1 if self.panels['enemy'].bot_list.expanded else 0
         prefs['include_ctf_by_default'] = 1 if self.include_ctf_var.get() else 0
+        current_keys = set()
+        for pref_key, default, _command, _section, _label in BIND_ACTIONS:
+            key = normalize_bind_key(self._bind_vars[pref_key].get(), default)
+            prefs[pref_key] = key
+            if key:
+                current_keys.add(key)
+        if prefs.get('bind_leash_up') == '+':
+            current_keys.add('=')
+        prefs['bind_keys_retired'] = sorted(
+            key for key in self._bind_retired if key and key not in current_keys)
         return prefs
 
     def save_prefs(self, *, immediate: bool = False):

@@ -703,6 +703,8 @@ def compatible_map_type(rec: MapRecord, game_type: str) -> bool:
         return kind in ('CTF', 'Unknown')
     if game_type == 'Freeze tag':
         return kind in ('Deathmatch', 'Unknown')
+    if game_type == 'Crate deathmatch':
+        return kind in ('Deathmatch', 'Unknown')
     # Free-for-all and any unknown/legacy game_type string filter like deathmatch.
     return kind in ('Deathmatch', 'Unknown')
 
@@ -1638,7 +1640,7 @@ def make_launch_config(settings: dict, *, favorite_hotkey: bool = False) -> str:
                  else 'set mapmod_random "0"')
     game_type = settings.get('game_type', 'Free-for-all deathmatch')
     if game_type == 'Capture the Flag':
-        lines += ['set ctf "1"', 'set lmctf "0"', 'set teamplay "0"', 'set pb_freezetag "0"']
+        lines += ['set ctf "1"', 'set lmctf "0"', 'set teamplay "0"', 'set pb_freezetag "0"', 'set pb_cratedm "0"']
     elif game_type == 'Freeze tag':
         try:
             rounds = int(settings.get('freeze_rounds', 5))
@@ -1656,10 +1658,22 @@ def make_launch_config(settings: dict, *, favorite_hotkey: bool = False) -> str:
             'set pb_freezetag "1"', 'set fraglimit "0"',
             f'set pb_freeze_rounds "{rounds}"',
             f'set dmflags "{flags | 256}"',
+            'set pb_cratedm "0"',
+        ]
+    elif game_type == 'Crate deathmatch':
+        try:
+            crates = int(settings.get('crate_min', 24))
+        except (TypeError, ValueError):
+            crates = 24
+        crates = max(0, min(80, crates))
+        lines += [
+            'set ctf "0"', 'set lmctf "0"', 'set teamplay "0"',
+            'set pb_freezetag "0"', 'set pb_cratedm "1"',
+            f'set pb_crate_min "{crates}"',
         ]
     else:
         # Free-for-all, legacy Automatic, or any other string → explicit FFA cvars.
-        lines += ['set ctf "0"', 'set lmctf "0"', 'set teamplay "0"', 'set pb_freezetag "0"']
+        lines += ['set ctf "0"', 'set lmctf "0"', 'set teamplay "0"', 'set pb_freezetag "0"', 'set pb_cratedm "0"']
     # The single-weapon choice is match-wide. Weapon roster settings are retained
     # in launcher state but intentionally ignored by the generated single-gun kit.
     # Instagib keeps that kit and only raises the damage to a one-hit kill.
